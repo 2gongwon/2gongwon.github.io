@@ -14,7 +14,7 @@
   const clock = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const TEST = new URLSearchParams(location.search).has('test');
   const PLAYER_COLORS = ['#ffc15a', '#8fd0ff'];
-  const VER = 5; // 두 기기의 게임 버전이 같아야 함께 할 수 있음
+  const VER = 6; // 두 기기의 게임 버전이 같아야 함께 할 수 있음
 
   /* ───────── 한 판의 흐름과 난이도 ───────── */
   const PACE = .8; // 적이 세지는 빠르기
@@ -93,28 +93,6 @@
   ];
   const buddyOf = (id) => buddies.find((b) => b.id === id) || buddies[0];
 
-  /* ───────── 성장 카드 ───────── */
-  const upgrades = [
-    { id: 'power', name: '공격력 강화', text: '공격 피해 25% 증가', label: '공격', apply: (p) => { p.damage *= 1.25; } },
-    { id: 'tempo', name: '공격 속도 강화', text: '공격 속도 16% 증가', label: '속공', apply: (p) => { p.cadence *= .84; } },
-    { id: 'haste', name: '이동 속도 강화', text: '이동 속도 12% 증가', label: '이동', apply: (p) => { p.speed *= 1.12; } },
-    { id: 'heart', name: '체력 강화', text: '최대 체력 +25, 체력 전부 회복', label: '체력', apply: (p) => { p.maxHp += 25; if (!p.down) p.hp = p.maxHp; } },
-    { id: 'reach', name: '사거리 강화', text: '공격 사거리, 획득 범위 증가', label: '사거리', apply: (p) => { p.range *= 1.16; p.magnet += 35; } },
-    { id: 'many', name: '투사체 추가', text: '투사체 +1', label: '투사체', apply: (p) => { p.extra += 1; } },
-    { id: 'guard', name: '방어력 강화', text: '받는 피해 12% 감소', label: '방어', apply: (p) => { p.armor = Math.min(.5, p.armor + .12); } },
-    { id: 'mend', name: '체력 재생', text: '초당 체력 1 회복', label: '회복', apply: (p) => { p.regen += 1; } },
-    { id: 'focus', name: '쿨타임 감소', text: '스킬 쿨타임 12% 감소', label: '스킬', apply: (p) => { p.cdr *= .88; } },
-    { id: 'bond', name: '합동기 강화', text: '합동기 게이지 충전 속도 40% 증가', label: '합동', duo: true, apply: () => { S.bond += .2; } },
-    { id: 'hand', name: '부활 강화', text: '부활 속도, 부활 시 체력 증가', label: '부활', duo: true, apply: () => { S.reviveBoost += .5; } }
-  ];
-  const rares = [ // 퀘스트를 깨야 나오는 특별 카드
-    { id: 'r-power', name: '공격력 대폭 강화', text: '공격 피해 50% 증가', label: '희귀 공격', apply: (p) => { p.damage *= 1.5; } },
-    { id: 'r-focus', name: '쿨타임 대폭 감소', text: '스킬 쿨타임 25% 감소', label: '희귀 스킬', apply: (p) => { p.cdr *= .75; } },
-    { id: 'r-heart', name: '체력 대폭 강화', text: '최대 체력 +60, 초당 체력 1 회복', label: '희귀 체력', apply: (p) => { p.maxHp += 60; p.regen += 1; if (!p.down) p.hp = p.maxHp; } },
-    { id: 'r-many', name: '투사체 강화', text: '투사체 +1, 사거리 20% 증가', label: '희귀 투사체', apply: (p) => { p.extra += 1; p.range *= 1.2; } },
-    { id: 'r-swift', name: '신속', text: '이동 속도 18%, 공격 속도 12% 증가', label: '희귀 이동', apply: (p) => { p.speed *= 1.18; p.cadence *= .88; } }
-  ];
-
   /* ───────── 저장 ───────── */
   const KEY = 'little-keepers-duo-v1';
   const blank = { names: ['', ''], picks: ['pome', 'malti'], mode: 'online', level: 'normal', trip: null, go: false, far: 0, bests: {}, clears: {}, sound: true, plays: 0, wins: 0, stamps: {}, best: 0, revives: 0, joints: 0, log: [] };
@@ -129,13 +107,13 @@
   /* ───────── 상태 ───────── */
   const S = {
     mode: 'menu', duo: true, players: [], foes: [], shots: [], gems: [], bits: [], rings: [], notes: [],
-    time: 0, kills: 0, level: 1, xp: 0, nextXp: 6, pending: 0, boss: null, bossStage: 0,
+    time: 0, kills: 0, level: 1, xp: 0, nextXp: 6, boss: null, bossStage: 0,
     gauge: 0, bond: 1, reviveBoost: 1, near: false, nearFor: 0, spawn: 0, shake: 0, toast: 0, last: 0, lock: 0,
-    cam: { x: 0, y: 0, z: 1 }, stats: null, cards: [], votes: [null, null], cursors: [0, 0],
+    cam: { x: 0, y: 0, z: 1 }, stats: null, offer: null, queue: [], moves: ['cross'], swings: [], pair: null, taught: false, votes: [null, null], cursors: [0, 0],
     online: false, names: null, remote: { x: 0, y: 0 }, ev: [], round: 0, run: 0, uid: 0, raf: 0,
     forest: null, freeze: 0, lures: [], shot: null, want: null, ropeWait: 0,
-    diff: 'normal', D: DIFF.normal, zones: [], later: [], slowmo: 0, revives: 0, fork: 0, served: 1, warned: 0,
-    map: 'hangang', leg: 0, seed: 1, land: null, seen: new Set(), legT: 0, done: 0, gate: 0, inGate: 0, warp: 0, saved: false, quest: null, questWait: 0, bonus: 0, rare: false, windFor: 0, windA: 0, windWait: 0, px: 0, py: 0
+    diff: 'normal', D: DIFF.normal, zones: [], later: [], slowmo: 0, revives: 0, warned: 0,
+    map: 'hangang', leg: 0, seed: 1, land: null, seen: new Set(), legT: 0, done: 0, gate: 0, inGate: 0, warp: 0, saved: false, quest: null, questWait: 0, windFor: 0, windA: 0, windWait: 0, px: 0, py: 0
   };
   const N = { role: null, peer: null, conn: null, mate: null, code: '', ready: false, invite: '', error: '', token: '' };
   const ME = () => (N.role === 'guest' ? 1 : 0);
@@ -419,7 +397,7 @@
       holder.append(btn);
     }
     const [a, z] = picks.map(buddyOf);
-    $('jointNote').textContent = two ? `합동기: ${jointName(a, z)} / ${a.id === z.id ? a.joint : `${a.joint}, ${z.joint}`}` : S.online ? '파트너 입장 시 합동기 표시' : '부활, 합동기는 2인 플레이 전용';
+    $('jointNote').textContent = two ? `합동기 추가 효과: ${a.id === z.id ? a.joint : `${a.joint}, ${z.joint}`}` : S.online ? '파트너 입장 시 합동기 표시' : '부활, 합동기는 2인 플레이 전용';
     $('record').textContent = save.plays ? `플레이 ${save.plays}회 · 승리 ${save.wins}회${Object.keys(DIFF).filter((k) => save.clears[k]).map((k) => ` · ${DIFF[k].name} ${save.clears[k]}회`).join('')} · 부활 지원 ${save.revives}회` : '플레이 기록 없음';
     $('soundButton').classList.toggle('off', !save.sound); $('soundButton').setAttribute('aria-label', save.sound ? '소리 켜짐' : '소리 꺼짐');
     drawRoom();
@@ -438,16 +416,16 @@
     const s = Math.min(c.width, c.height) * 1.06; g.drawImage(im, (c.width - s) / 2, (c.height - s) / 2, s, s);
   }
   const myTrip = () => { const t = save.trip; return t && TRIP[t.leg] && Array.isArray(t.ps) && t.ps.length === (save.mode === 'solo' ? 1 : 2) ? t : null; };
-  const jointName = (a, b) => `${a.first} ${b.last}`;
 
   function show(id) {
-    for (const s of ['menuScreen', 'levelScreen', 'pauseScreen', 'endScreen', 'linkScreen']) $(s).classList.toggle('hidden', s !== id);
-    $('hud').classList.toggle('hidden', id === 'menuScreen' || id === 'endScreen');
+    if (id === 'pauseScreen') $('pauseJoint').textContent = S.duo ? `합동기: ${S.moves.map((m) => `${JOINTS[m].name}(${JOINTS[m].how})`).join(', ')}` : '공격은 자동 · 가까운 적부터 공격';
+    for (const s of ['menuScreen', 'levelScreen', 'pauseScreen', 'endScreen', 'linkScreen', 'storyScreen']) $(s).classList.toggle('hidden', s !== id);
+    $('hud').classList.toggle('hidden', id === 'menuScreen' || id === 'endScreen' || id === 'storyScreen');
     $('topbar').classList.toggle('hidden', id !== 'menuScreen');
   }
 
   /* ───────── 온라인: 방장 기기가 계산하고, 짝 기기는 조작을 보내고 결과를 받음 ───────── */
-  const KINDS = ['mote', 'runner', 'bramble', 'spitter', 'thief', 'bomb', 'shaman', 'crab', 'twin'], SHOTS = ['malti', 'husky', 'poodle', 'foe'];
+  const KINDS = ['mote', 'runner', 'bramble', 'spitter', 'thief', 'bomb', 'shaman', 'crab', 'twin'], SHOTS = ['malti', 'husky', 'poodle', 'foe', 'blade'];
   const roomId = (code) => `little-keepers-duo-${code}`;
   const isGuest = () => S.online && N.role === 'guest';
   const emit = (e) => { if (S.online && N.role === 'host' && S.ev.length < 70) S.ev.push(e); };
@@ -542,8 +520,8 @@
       u: S.quest ? [QKINDS.indexOf(S.quest.type), 0, q(S.quest.x), q(S.quest.y), q(S.quest.gx), q(S.quest.gy), S.quest.by, d(S.quest.prog), S.quest.on] : 0,
       z: S.zones.flatMap((z) => [z.uid, ZONES.indexOf(z.type), q(z.x), q(z.y), d(z.life), d(z.a), q(z.r)]),
       l: S.lures.flatMap((l) => [l.uid, 0, q(l.x), q(l.y), d(l.life)]),
-      p: S.players.map((p) => [q(p.x), q(p.y), d(p.hp), d(p.maxHp), p.down ? 1 : 0, d(p.revive), d(p.safe), p.flash > 0 ? 1 : 0, d(p.yaw), q(p.range), p.extra, q(p.speed), d(p.cadence), d(p.moving || 0), d(p.cd[1]), p.roll > 0 ? 2 : p.dash > 0 ? 1 : 0, d(p.cd[0]), d(p.cd[2]), d(p.cd[3]), q(p.shield), p.counter > 0 ? 1 : 0]),
-      f: S.foes.flatMap((f) => [f.id, KINDS.indexOf(f.kind), q(f.x), q(f.y), q(f.hp / f.maxHp * 100), (f.hit > 0 ? 1 : 0) + (f.ice > 0 ? 2 : 0) + (f.burn > 0 ? 4 : 0) + (f.bub > 0 ? 8 : 0) + (f.elite ? 32 : 0) + (f.sp > 0 ? 64 : 0), q(f.h || 0)]),
+      p: S.players.map((p) => [q(p.x), q(p.y), d(p.hp), d(p.maxHp), p.down ? 1 : 0, d(p.revive), d(p.safe), p.flash > 0 ? 1 : 0, d(p.yaw), q(p.range), p.extra, q(p.speed), d(p.cadence), d(p.moving || 0), d(p.cd[1]), p.roll > 0 ? 2 : p.dash > 0 ? 1 : 0, d(p.cd[0]), d(p.cd[2]), d(p.cd[3]), q(p.shield), p.counter > 0 ? 1 : 0, WEAPONS.indexOf(p.wp), p.up[1] + 1 + (p.up[2] + 1) * 4 + (p.up[3] + 1) * 16, d(p.big), p.fl]), j: S.moves,
+      f: S.foes.flatMap((f) => [f.id, KINDS.indexOf(f.kind), q(f.x), q(f.y), q(f.hp / f.maxHp * 100), (f.hit > 0 ? 1 : 0) + (f.ice > 0 ? 2 : 0) + (f.burn > 0 ? 4 : 0) + (f.bub > 0 ? 8 : 0) + (f.mad > 0 ? 16 : 0) + (f.elite ? 32 : 0) + (f.sp > 0 ? 64 : 0), q(f.h || 0)]),
       s: S.shots.slice(-110).flatMap((s) => [s.uid, SHOTS.indexOf(s.foe ? 'foe' : s.id), q(s.x), q(s.y), q(s.vx), q(s.vy)]),
       g: S.gems.filter((g) => dist(g, S.players[1]) < 1000).slice(-200).flatMap((g) => [g.uid, g.heart ? 2 : g.xp > 1 ? 1 : 0, q(g.x), q(g.y)]),
       b: b ? [b.final ? 1 : 0, q(b.x), q(b.y), q(b.hp), q(b.maxHp), d(b.windup), b.hit > 0 ? 1 : 0] : 0 };
@@ -558,30 +536,30 @@
     if (S.mode !== 'playing' || linking()) { S.mode = 'playing'; show(null); run(); }
     if (m.h[16] !== S.leg) enterLeg(m.h[16]);
     [S.legT, S.done, S.gate, S.inGate] = m.h.slice(17); S.time = m.t; [S.kills, S.level, S.xp, S.gauge] = m.h; S.nextXp = 1; S.near = !!m.h[4]; S.shake = Math.max(S.shake, m.h[5] - 1); S.bossStage = m.h[6];
-    m.p.forEach((a, i) => { const p = S.players[i]; [p.tx, p.ty, p.hp, p.maxHp] = a; p.down = !!a[4]; p.revive = a[5]; p.safe = a[6]; if (a[7]) p.flash = .12; p.range = a[9]; p.extra = a[10]; p.speed = a[11]; p.cadence = a[12]; p.cd = [a[16], a[14], a[17], a[18]]; p.dash = a[15]; p.shield = a[19]; p.counter = a[20]; if (i !== ME() || p.dash) { p.yawTo = a[8]; p.moving = a[13]; } });
-    S.foes = follow(S.foes, m.f, 7, (a, i) => ({ kind: KINDS[a[i + 1]], ...FOE_LOOK[KINDS[a[i + 1]]], maxHp: 100, phase: rand(0, 7), hit: 0, born: performance.now() }), (o, a, i) => { o.hp = a[i + 4]; const z = a[i + 5]; if (z & 1) o.hit = .12; o.ice = z & 2 ? .2 : 0; o.burn = z & 4 ? .2 : 0; o.bub = z & 8 ? .2 : 0; o.elite = !!(z & 32); o.sp = z & 64 ? 1 : 0; if (o.h > 0 && !a[i + 6]) o.land = .16; o.h = a[i + 6]; });
-    S.revives = m.h[12]; S.slowmo = m.h[13]; S.windFor = m.h[14]; S.windA = m.h[15];
+    m.p.forEach((a, i) => { const p = S.players[i]; [p.tx, p.ty, p.hp, p.maxHp] = a; p.down = !!a[4]; p.revive = a[5]; p.safe = a[6]; if (a[7]) p.flash = .12; p.range = a[9]; p.extra = a[10]; p.speed = a[11]; p.cadence = a[12]; p.cd = [a[16], a[14], a[17], a[18]]; p.dash = a[15]; p.shield = a[19]; p.counter = a[20]; p.wp = WEAPONS[a[21]] || 'range'; p.up = [-1, (a[22] & 3) - 1, (a[22] >> 2 & 3) - 1, (a[22] >> 4 & 3) - 1]; p.big = a[23]; p.fl = a[24]; if (i !== ME() || p.dash) { p.yawTo = a[8]; p.moving = a[13]; } });
+    S.foes = follow(S.foes, m.f, 7, (a, i) => ({ kind: KINDS[a[i + 1]], ...FOE_LOOK[KINDS[a[i + 1]]], maxHp: 100, phase: rand(0, 7), hit: 0, born: performance.now() }), (o, a, i) => { o.hp = a[i + 4]; const z = a[i + 5]; if (z & 1) o.hit = .12; o.ice = z & 2 ? .2 : 0; o.burn = z & 4 ? .2 : 0; o.bub = z & 8 ? .2 : 0; o.mad = z & 16 ? .2 : 0; o.elite = !!(z & 32); o.sp = z & 64 ? 1 : 0; if (o.h > 0 && !a[i + 6]) o.land = .16; o.h = a[i + 6]; });
+    S.moves = m.j; S.revives = m.h[12]; S.slowmo = m.h[13]; S.windFor = m.h[14]; S.windA = m.h[15];
     if (m.u) { const o = S.quest || { x: m.u[2], y: m.u[3] }; [, o.life, o.tx, o.ty, o.gx, o.gy, o.by, o.prog, o.on] = m.u; o.type = QKINDS[m.u[0]]; if (Math.hypot(o.tx - o.x, o.ty - o.y) > 200) { o.x = o.tx; o.y = o.ty; } S.quest = o; } else S.quest = null;
     S.zones = follow(S.zones, m.z || [], 7, (a, i) => ({ type: ZONES[a[i + 1]] }), (o, a, i) => { o.life = a[i + 4]; o.a = a[i + 5]; o.r = a[i + 6]; });
     S.lures = follow(S.lures, m.l || [], 5, () => ({}), (o, a, i) => { o.life = a[i + 4]; });
     [S.forest.wave, S.forest.houses, S.forest.trees, S.forest.lamps, S.forest.lit] = m.h.slice(7, 12);
-    S.shots = follow(S.shots, m.s, 6, (a, i) => { const id = SHOTS[a[i + 1]]; return { id, foe: id === 'foe', r: id === 'husky' || id === 'foe' ? 8 : 6 }; }, (o, a, i) => { o.vx = a[i + 4]; o.vy = a[i + 5]; });
+    S.shots = follow(S.shots, m.s, 6, (a, i) => { const id = SHOTS[a[i + 1]]; return { id, foe: id === 'foe', r: id === 'blade' ? 24 : id === 'husky' || id === 'foe' ? 8 : 6 }; }, (o, a, i) => { o.vx = a[i + 4]; o.vy = a[i + 5]; });
     S.gems = follow(S.gems, m.g, 4, (a, i) => ({ heart: a[i + 1] === 2, xp: a[i + 1] === 1 ? 2 : 1, phase: rand(0, 7) }));
     if (m.b) { const b = S.boss || { x: m.b[1], y: m.b[2], hit: 0 }; if (!S.boss) S.boss = bossLook(b, !!m.b[0]); b.tx = m.b[1]; b.ty = m.b[2]; b.hp = m.b[3]; b.maxHp = m.b[4]; b.windup = m.b[5]; if (m.b[6]) b.hit = .1; } else S.boss = null;
     $('bossHud').classList.toggle('hidden', !S.boss);
     for (const e of m.e) {
       if (e[0] === 'b') burst(e[1], e[2], e[3], e[4], e[5]); else if (e[0] === 'r') ring(e[1], e[2], e[3], e[4], e[5], e[6]);
-      else if (e[0] === 'n') note(e[1], e[2], e[3], e[4]); else if (e[0] === 't') toast(e[1]); else if (e[0] === 's') beep(e[1]); else if (e[0] === 'z') { S.freeze = e[1]; S.shake = Math.max(S.shake, e[2]); } else if (e[0] === 'w') S.forest.fresh = 1.2; else if (e[0] === 'd') S.forest.dim = .5; else if (e[0] === 'm') moment(e[1], e[2], e[3], e[4]);
+      else if (e[0] === 'n') note(e[1], e[2], e[3], e[4]); else if (e[0] === 't') toast(e[1]); else if (e[0] === 's') beep(e[1]); else if (e[0] === 'z') { S.freeze = e[1]; S.shake = Math.max(S.shake, e[2]); } else if (e[0] === 'w') S.forest.fresh = 1.2; else if (e[0] === 'd') S.forest.dim = .5; else if (e[0] === 'm') moment(e[1], e[2], e[3], e[4]); else if (e[0] === 'h') S.swings.push({ i: e[1], a: e[2], kind: e[3], n: e[4], reach: e[5], x: e[6], y: e[7], life: .2, full: .2 });
     }
     updateHud();
   }
   /* 방장 → 짝: 멈춤 · 카드 고르기 · 결과 */
-  const stateMsg = () => ({ k: 'st', m: S.mode === 'closing' ? 'levelup' : S.mode, r: S.round, lv: S.served, fk: S.fork, rr: S.rare ? 1 : 0, c: S.fork ? [] : S.cards.map((u) => u.id), v: S.votes, end: S.mode === 'ended' ? { won: S.won, t: S.time, kills: S.kills, stage: S.bossStage, stats: S.stats, forest: S.forest, ps: S.players.map((p) => [p.kills, p.saves, p.downs]) } : 0 });
+  const stateMsg = () => ({ k: 'st', m: S.mode === 'closing' ? 'levelup' : S.mode, r: S.round, o: S.mode === 'levelup' || S.mode === 'closing' ? S.offer : 0, v: S.votes, end: S.mode === 'ended' ? { won: S.won, t: S.time, kills: S.kills, stage: S.bossStage, stats: S.stats, forest: S.forest, ps: S.players.map((p) => [p.kills, p.saves, p.downs]) } : 0 });
   function applyState(m) {
     if (!S.players.length) return;
     if (m.m === 'paused') { if (S.mode !== 'paused' || !$('linkScreen').classList.contains('hidden')) { S.mode = 'paused'; show('pauseScreen'); } }
     else if (m.m === 'levelup') {
-      if (S.round !== m.r || S.mode !== 'levelup') { S.round = m.r; S.served = m.lv; S.fork = m.fk; S.rare = !!m.rr; S.mode = 'levelup'; S.cards = m.c.map((id) => [...upgrades, ...rares].find((u) => u.id === id)); S.votes = [m.v[0], m.v[1]]; S.cursors = [0, S.fork ? 0 : 1]; S.lock = performance.now() + 350; beep('level'); renderLevel(); }
+      if (S.round !== m.r || S.mode !== 'levelup') { S.round = m.r; S.mode = 'levelup'; S.offer = m.o; S.votes = [m.v[0], m.v[1]]; S.cursors = [0, 0]; S.lock = performance.now() + 350; beep('level'); renderLevel(); }
       else { S.votes[0] = m.v[0]; if (linking()) show('levelScreen'); paintVotes(); }
     } else if (m.m === 'ended' && S.mode !== 'ended') {
       const e = m.end; Object.assign(S, { time: e.t, kills: e.kills, bossStage: e.stage, stats: e.stats, forest: { ...S.forest, ...e.forest } }); S.players.forEach((p, i) => { [p.kills, p.saves, p.downs] = e.ps[i]; }); finish(e.won);
@@ -630,17 +608,17 @@
     const back = !given && save.go ? myTrip() : null; if (back) picks.splice(0, 9, ...back.ps.map((p) => p.id));
     if (!given) { S.diff = diffOf(back ? back.diff : save.level); S.leg = back ? back.leg : 0; S.seed = back ? back.seed : Math.floor(Math.random() * 1e9); } S.saved = !!back; S.D = DIFF[S.diff];
     S.ev = []; S.remote = { x: 0, y: 0 }; S.round++; S.won = false; $('bossHud').classList.add('hidden'); stayAwake();
-    Object.assign(S, { mode: 'playing', foes: [], shots: [], gems: [], bits: [], rings: [], notes: [], time: 0, kills: 0, level: 1, xp: 0, nextXp: 6, pending: 0,
+    Object.assign(S, { mode: 'playing', foes: [], shots: [], gems: [], bits: [], rings: [], notes: [], time: 0, kills: 0, level: 1, xp: 0, nextXp: 6, offer: null, queue: [], moves: ['cross'], swings: [], pair: newPair(), taught: false,
       boss: null, bossStage: 0, gauge: 0, bond: 1, reviveBoost: 1, near: false, nearFor: 0, spawn: .4, shake: 0, toast: 0,
       stats: { together: 0, joints: 0, agree: 0, votes: 0, rope: 0, dodges: 0, quests: 0 }, forest: newForest(), freeze: 0, lures: [], shot: null, want: null, ropeWait: 0,
-      zones: [], later: [], slowmo: 0, revives: S.D.revives, fork: 0, served: 1, warned: 0,
-      quest: null, bonus: 0, rare: false });
+      zones: [], later: [], slowmo: 0, revives: S.D.revives, warned: 0,
+      quest: null });
     S.players = Array.from({ length: n }, (_, i) => {
       const b = buddyOf(picks[i]);
-      return { i, b, yaw: 0, yawTo: 0, x: n > 1 ? (i ? 45 : -45) : 0, y: 20, r: 14, cd: [0, 2, 0, 0], up: [-1, -1, -1, -1], cdr: 1, dash: 0, roll: 0, shield: 0, shieldFor: 0, counter: 0, cheer: 0, sharp: 0, hp: b.hp * (n > 1 ? 1 : 1.35), maxHp: b.hp * (n > 1 ? 1 : 1.35), regen: n > 1 ? 0 : .8, speed: b.speed, damage: b.damage, cadence: b.cadence, range: b.range,
+      return { i, b, yaw: 0, yawTo: 0, x: n > 1 ? (i ? 45 : -45) : 0, y: 20, r: 14, cd: [0, 2, 0, 0], up: [-1, -1, -1, -1], cdr: 1, cdk: [1, 1, 1, 1], wp: 'range', own: {}, rel: [], big: 1, fl: 0, combo: 0, rollAt: -9, rollTo: 0, dashDmg: 0, dashMode: -1, trail: 0, storm: 0, dash: 0, roll: 0, shield: 0, shieldFor: 0, counter: 0, cheer: 0, sharp: 0, hp: b.hp * (n > 1 ? 1 : 1.35), maxHp: b.hp * (n > 1 ? 1 : 1.35), regen: n > 1 ? 0 : .8, speed: b.speed, damage: b.damage, cadence: b.cadence, range: b.range,
         magnet: 72, extra: 0, armor: 0, cool: .3 + i * .15, safe: 1.5, flash: 0, walk: 0, down: false, revive: 0, kills: 0, downs: 0, saves: 0 };
     });
-    if (back) { for (const k of ['level', 'xp', 'nextXp', 'bond', 'reviveBoost', 'time', 'kills', 'revives', 'served']) if (typeof back[k] === 'number') S[k] = back[k]; Object.assign(S.stats, back.stats); S.players.forEach((p, i) => { const { id, ...rest } = back.ps[i]; Object.assign(p, rest, { up: [...rest.up], hp: rest.maxHp }); }); }
+    if (back) { for (const k of ['level', 'xp', 'nextXp', 'bond', 'reviveBoost', 'time', 'kills', 'revives']) if (typeof back[k] === 'number') S[k] = back[k]; if (Array.isArray(back.moves)) S.moves = [...back.moves]; S.taught = !!back.taught; Object.assign(S.stats, back.stats); S.players.forEach((p, i) => { const { id, ...rest } = JSON.parse(JSON.stringify(back.ps[i])); Object.assign(p, rest, { hp: rest.maxHp }); }); if (!back.ps[0].wp && S.level > 1) S.queue.push({ k: 'weapon', lv: S.level }); }
     enterLeg(S.leg); S.cam.z = baseZoom();
     sticks[0] = sticks[1] = null; keys.clear();
     for (let i = 0; i < 2; i++) {
@@ -649,22 +627,26 @@
     }
     $('jointBox').classList.toggle('hidden', n < 2);
     show(null); updateHud();
-    toast('게임 시작 · 길을 따라 퀘스트 지점 탐색');
+    guide();
     if (S.online && !given) send(startMsg());
     run();
   }
+  function guide() { // 적이 나오기 전 몇 초 동안 게임 방법
+    $('guideGate').textContent = S.duo ? '둘이 함께 포털 입장' : '광장의 포털 입장'; $('guide').classList.remove('hidden'); clearTimeout(guide.off); guide.off = setTimeout(() => $('guide').classList.add('hidden'), 3000);
+  }
   /* ───────── 지역 이동 ───────── */
   function enterLeg(n) {
-    Object.assign(S, { leg: n, map: TRIP[n], seen: new Set(), legT: 0, done: 0, gate: 0, inGate: 0, warp: 2.4, quest: null, questWait: 3, boss: null, bossStage: 0, foes: [], shots: [], gems: [], bits: [], rings: [], notes: [], zones: [], lures: [], later: [], forest: newForest(), windFor: 0, windA: 0, windWait: 14, spawn: 3, near: false, nearFor: 0, ropeWait: 0, slowmo: 0 });
+    if (n && S.leg !== n) $('guide').classList.add('hidden');
+    Object.assign(S, { leg: n, map: TRIP[n], seen: new Set(), legT: 0, done: 0, gate: 0, inGate: 0, warp: 2.4, quest: null, questWait: 3, boss: null, bossStage: 0, foes: [], shots: [], gems: [], bits: [], rings: [], notes: [], zones: [], lures: [], later: [], forest: newForest(), windFor: 0, windA: 0, windWait: 14, spawn: 3, near: false, nearFor: 0, ropeWait: 0, slowmo: 0, swings: [], pair: newPair() });
     S.land = makeLand(S.seed * 31 + n, here().top); const c = S.land.start; S.seen.add(c.id); $('bossHud').classList.add('hidden');
-    S.players.forEach((p, i) => { Object.assign(p, { x: c.x + (S.duo ? (i ? 45 : -45) : 0), y: c.y + 20, yaw: Math.PI, yawTo: Math.PI, vx: 0, vy: 0, roll: 0, dash: 0, pred: 0, safe: 3.2 }); p.tx = p.x; p.ty = p.y; });
+    S.players.forEach((p, i) => { Object.assign(p, { x: c.x + (S.duo ? (i ? 45 : -45) : 0), y: c.y + 20, yaw: Math.PI, yawTo: Math.PI, vx: 0, vy: 0, roll: 0, dash: 0, trail: 0, pred: 0, safe: 3.2 }); p.tx = p.x; p.ty = p.y; });
     S.cam.x = c.x; S.cam.y = c.y;
   }
   function travel() {
     for (const p of S.players) { p.hp = p.down ? p.maxHp * .5 : Math.min(p.maxHp, p.hp + p.maxHp * .4); p.down = false; p.revive = 0; }
-    S.ev = []; S.revives = Math.max(S.revives, S.D.revives); enterLeg(S.leg + 1); beep('joint'); toast(`${here().name} 도착 · 자동 저장 완료`);
-    const keep = ['maxHp', 'regen', 'speed', 'damage', 'cadence', 'range', 'magnet', 'extra', 'armor', 'cdr', 'kills', 'downs', 'saves'];
-    save.trip = { leg: S.leg, seed: S.seed, diff: S.diff, level: S.level, xp: S.xp, nextXp: S.nextXp, bond: S.bond, reviveBoost: S.reviveBoost, time: S.time, kills: S.kills, revives: S.revives, served: S.served, stats: { ...S.stats }, ps: S.players.map((p) => ({ id: p.b.id, up: [...p.up], ...Object.fromEntries(keep.map((k) => [k, p[k]])) })) };
+    S.ev = []; S.revives = Math.max(S.revives, S.D.revives); (S.stats.splits = S.stats.splits || [])[S.leg] = Math.round(S.time * 10) / 10; enterLeg(S.leg + 1); beep('joint'); toast(`${here().name} 도착 · 자동 저장 완료`);
+    const keep = ['maxHp', 'regen', 'speed', 'damage', 'cadence', 'range', 'magnet', 'extra', 'armor', 'cdr', 'cdk', 'wp', 'own', 'rel', 'big', 'kills', 'downs', 'saves'];
+    save.trip = { leg: S.leg, seed: S.seed, diff: S.diff, level: S.level, xp: S.xp, nextXp: S.nextXp, bond: S.bond, reviveBoost: S.reviveBoost, time: S.time, kills: S.kills, revives: S.revives, moves: [...S.moves], taught: S.taught, stats: { ...S.stats }, ps: S.players.map((p) => ({ id: p.b.id, up: [...p.up], ...Object.fromEntries(keep.map((k) => [k, p[k]])) })) }; save.trip = JSON.parse(JSON.stringify(save.trip));
     S.saved = save.go = true; save.far = Math.max(save.far || 0, S.leg); persist();
   }
   function openGate() { S.gate = 1; S.forest.lit = S.forest.lamps; for (const g of S.gems) g.pull = true; toast(`포털 개방 · 다음 지역: ${MAPS[TRIP[S.leg + 1]].name}`); beep('joint'); ring(GATE.x, GATE.y, 300, .9, '#ffe08a', true); }
@@ -754,14 +736,14 @@
   /* ───────── 공격 ───────── */
   function hurt(foe, amount, owner, from) {
     if (foe.dead) return;
-    if (owner) amount *= (owner.counter > 0 ? 2 : 1) * (owner.cheer > 0 ? 1.4 : 1);
+    if (owner) amount *= (owner.counter > 0 ? 2 : 1) * (owner.cheer > 0 ? owner.cheerX || 1.4 : 1) * (owner.rel.includes('rage') ? 1 + 1.2 * (1 - owner.hp / owner.maxHp) : 1) * (S.near && owner.rel.includes('twin') ? 1.8 : 1); if (owner && owner.own.reach >= 2) foe.slow = .8;
     if (foe.kind === 'crab' && owner && foe.face !== undefined && !(foe.stun > 0 || foe.ice > 0 || foe.bub > 0 || foe.h > 0)) { const a = Math.atan2(owner.x - foe.x, owner.y - foe.y) - foe.face; if (Math.cos(a) > .3) { amount *= .22; if (Math.random() < .25) note(foe.x, foe.y - 26, '방어', .5); } }
     foe.hp -= amount; foe.hit = .12; if (owner) foe.by = owner;
     if (from && foe !== S.boss) { const d = dist(foe, from) || 1; foe.kx += (foe.x - from.x) / d * 55; foe.ky += (foe.y - from.y) / d * 55; }
     if (foe.hp <= 0) defeat(foe);
   }
   function defeat(foe) {
-    foe.dead = true; S.kills++; if (foe.by) foe.by.kills++;
+    foe.dead = true; S.kills++; const by = foe.by; if (by) { by.kills++; if (by.rel.includes('drain') && !by.down) by.hp = Math.min(by.maxHp, by.hp + 2); if (by.own.power >= 2 && !foe.chain) S.later.push({ t: .06, fn: () => { ring(foe.x, foe.y, 78, .3, '#ffb347', true); area(foe.x, foe.y, 78, (o) => { o.chain = o.hp < pow(16, 5); hurt(o, pow(16, 5), by); }); } }); if (by.rel.includes('storm') && ++by.storm % 25 === 0) S.later.push({ t: .05, fn: () => bolts(by, by, 6, 520, pow(70, 15)) }); }
     if (foe.kind === 'thief' && foe.sp > 0) { for (let k = 0; k < 4; k++) gem(foe.x + rand(-20, 20), foe.y + rand(-20, 20), Math.ceil((foe.loot || 2) / 2)); note(foe.x, foe.y - 20, '경험치 회수', 1.2); beep('up'); }
     if (foe.kind === 'twin' && foe.mate && !foe.mate.dead) foe.mate.sp = 3;
     if (foe.kind === 'bomb') { S.later.push({ t: .05, fn: () => boom(foe, false) }); }
@@ -776,15 +758,19 @@
     }
     if (Math.random() < .028) S.gems.push({ uid: ++S.uid, x: foe.x, y: Math.max(here().top + 8, foe.y), heart: true, phase: 0 }); else if (foe.xp) gem(foe.x, foe.y, foe.xp);
   }
+  function bolts(p, at, n, r, dmg) { // 하늘에서 떨어지는 번개
+    const near = targets().filter((f) => !f.dead && dist(f, at) < r).sort(() => Math.random() - .5).slice(0, n); if (near.length) { beep('hit'); S.shake = Math.max(S.shake, 4); }
+    for (const f of near) { swing(p, 0, 'b', 0, 60, f.x, f.y); ring(f.x, f.y, 52, .3, '#bfe0ff', true); hurt(f, dmg, p); f.stun = Math.max(f.stun, .3); if (S.mode !== 'playing') return; }
+  }
   const gem = (x, y, xp) => S.gems.push({ uid: ++S.uid, x, y: Math.max(here().top + 8, y), xp, phase: rand(0, 7) });
 
   function attack(p, dt) {
     const id = p.b.id;
-    p.cool -= dt; if (p.cool > 0) return;
+    p.cool -= dt; if (p.cool > 0) return; if (armed(p)) { melee(p); return; }
     let foe = null, bd = p.range;
     for (const f of targets()) { const d = dist(f, p) - f.r; if (d < bd) { bd = d; foe = f; } }
     if (!foe) return;
-    p.cool = p.cadence;
+    p.cool = p.cadence * quick(p);
     if (id === 'pome') {
       ring(p.x, p.y, p.range * (1 + p.extra * .12), .32, p.b.glow); if (Math.random() < .3) note(p.x, p.y - 30, '짖기', .6);
       const reach = p.range * (1 + p.extra * .12);
@@ -796,7 +782,7 @@
     const gap = id === 'poodle' ? .2 : .13;
     for (let k = 0; k < count; k++) {
       const b = a + (k - (count - 1) / 2) * gap, v = { husky: 360, malti: 540, poodle: 500 }[id];
-      S.shots.push({ uid: ++S.uid, p, id, x: p.x, y: p.y, vx: Math.cos(b) * v, vy: Math.sin(b) * v, a: b, r: id === 'husky' ? 8 : 6, damage: p.damage, pierce: 0, life: p.range / v + .15, hits: new Set() });
+      S.shots.push({ uid: ++S.uid, p, id, x: p.x, y: p.y, vx: Math.cos(b) * v, vy: Math.sin(b) * v, a: b, r: (id === 'husky' ? 8 : 6) * p.big, damage: p.damage, pierce: p.own.many >= 2 ? 2 : 0, life: p.range / v + .15, hits: new Set() });
     }
   }
   function ring(x, y, max, life, color, wide) { S.rings.push({ x, y, r: 10, max, life, full: life, color, wide }); emit(['r', Math.round(x), Math.round(y), Math.round(max), life, color, wide ? 1 : 0]); }
@@ -829,24 +815,24 @@
     if (f.ice > 0) { f.ice -= dt; stuck = f !== S.boss; if (Math.random() < dt * 9) puff(f, '#dff6ff'); }
     if (f.burn > 0) { f.burn -= dt; f.tick = (f.tick || 0) - dt; if (f.tick <= 0) { f.tick = .4; hurt(f, 3 + S.level * .6, f.by); } }
     if (f.bub > 0) { f.bub -= dt; stuck = true; }
-    if (f.h > 0) { f.h += f.vz * dt; f.vz -= 520 * dt; stuck = true; if (f.h <= 0) { f.h = 0; f.land = .16; burst(f.x, f.y, '#dfe9c4', 4, 70); hurt(f, 6 + S.level, f.by); } }
+    if (f.h > 0) { f.h += f.vz * dt; f.vz -= 520 * dt; stuck = true; if (f.h <= 0) { f.h = 0; f.land = .16; burst(f.x, f.y, '#dfe9c4', 4, 70); hurt(f, (f.fall || 0) + 6 + S.level, f.by); f.fall = 0; } }
     return stuck;
   }
   const puff = (f, color) => { if (S.bits.length < 400) S.bits.push({ x: f.x + rand(-8, 8), y: f.y + rand(-6, 6), vx: rand(-14, 14), vy: rand(-46, -18), life: rand(.35, .7), r: rand(2.4, 4.6), color }); };
 
   /* ───────── 버튼 4개: 구르기 · 기술 1 · 기술 2 · 필살기 ───────── */
-  const ROLL = .28, UNLOCK = [1, 1, 3, 6], FORK = { 4: 1, 8: 2 }; // 구르는 시간, 열리는 레벨, 갈래 강화 레벨
-  const ZONES = ['whirl', 'fire', 'wall', 'typhoon', 'dome', 'bones', 'snow', 'spark'];
+  const ROLL = .28, UNLOCK = [1, 1, 3, 6]; // 구르는 시간, 열리는 레벨
+  const ZONES = ['whirl', 'fire', 'wall', 'typhoon', 'dome', 'bones', 'snow', 'spark', 'hole', 'storm', 'lawn', 'ember', 'orbit', 'volcano', 'bigbone', 'rime', 'cage', 'roll', 'tower', 'ball', 'spin', 'flurry', 'reel', 'guardian'];
   const rollDef = { name: '구르기', short: '구르기', wait: 1.5 };
-  const SK = {
-    pome: [rollDef, { name: '크게 짖기', short: '짖기', wait: 9, ups: [['범위 강화', '짖는 범위 40% 증가'], ['연속 짖기', '1초 후 추가 발동']] },
-      { name: '회오리', short: '회오리', wait: 13, ups: [['큰 회오리', '범위, 지속 시간 증가'], ['피해 강화', '회오리 피해 2배']] }, { name: '태풍', short: '태풍', wait: 40 }],
-    malti: [rollDef, { name: '삑삑이 장난감', short: '삑삑이', wait: 12, ups: [['폭발 강화', '폭발 범위, 피해 60% 증가'], ['추가 투척', '앞뒤로 2개 투척']] },
-      { name: '거품 방패', short: '방패', wait: 14, ups: [['방패 강화', '방어량 60% 증가'], ['거품 폭발', '방패 종료 시 주변 적 밀쳐냄']] }, { name: '거대 비눗방울', short: '큰 방울', wait: 42 }],
-    poodle: [rollDef, { name: '핥기', short: '핥기', wait: 14, ups: [['회복 강화', '회복량 30% → 45%'], ['공격력 부여', '5초간 공격력 40% 증가']] },
-      { name: '불길', short: '불길', wait: 12, ups: [['긴 불길', '길이, 지속 시간 증가'], ['피해 강화', '불길 피해 2배']] }, { name: '뼈다귀 비', short: '뼈다귀 비', wait: 40 }],
-    husky: [rollDef, { name: '썰매 돌진', short: '썰매', wait: 7, ups: [['거리 강화', '돌진 거리 50% 증가'], ['연속 돌진', '5마리 초과 적중 시 쿨타임 50% 감소']] },
-      { name: '얼음벽', short: '얼음벽', wait: 13, ups: [['긴 얼음벽', '길이 60% 증가'], ['얼음벽 폭발', '종료 시 광역 피해']] }, { name: '눈사태', short: '눈사태', wait: 40 }]
+  const SK = { // ups: [이름, 설명, 버튼 글자]
+    pome: [rollDef, { name: '크게 짖기', short: '짖기', wait: 9, ups: [['직선 음파', '멀리까지 뻗어 적을 한 줄로 날려 버림', '음파'], ['세 번 메아리', '점점 커지는 짖기 3번', '메아리'], ['호통', '4초 동안 적끼리 싸움', '호통']] },
+      { name: '회오리', short: '회오리', wait: 13, ups: [['블랙홀', '넓은 범위의 적을 빨아들인 뒤 폭발', '블랙홀'], ['따라오는 회오리', '7초 동안 내 주변을 지키는 회오리', '동행'], ['갈라지는 회오리', '앞으로 퍼져 나가는 회오리 3개', '세 갈래']] }, { name: '태풍', short: '태풍', wait: 40, ups: [['번개 태풍', '태풍이 도는 동안 번개가 계속 낙하', '번개'], ['태풍 비행', '모두 무적 상태로 빠르게 이동', '비행']] }],
+    malti: [rollDef, { name: '삑삑이 장난감', short: '삑삑이', wait: 12, ups: [['튕기는 공', '적 사이를 12번 튕기는 공', '탱탱볼'], ['붙는 폭탄', '가까운 적 5마리에 폭탄 부착', '폭탄'], ['춤추는 인형', '모여든 적을 5초 동안 춤추게 함', '인형']] },
+      { name: '거품 방패', short: '방패', wait: 14, ups: [['반사 방패', '막을 때마다 주변 적에게 큰 피해', '반사'], ['둘이 쓰는 큰 방패', '방어량 2배, 모두 체력 회복', '큰 방패'], ['터지는 방패', '방패가 끝날 때 크게 폭발', '폭발']] }, { name: '거대 비눗방울', short: '큰 방울', wait: 42, ups: [['띄우는 방울', '화면의 적을 모두 띄웠다가 떨어뜨림', '띄우기'], ['시간 정지', '4초 동안 모든 적 정지', '정지']] }],
+    poodle: [rollDef, { name: '핥기', short: '핥기', wait: 14, ups: [['회복 꽃밭', '8초 동안 체력을 채우는 꽃밭', '꽃밭'], ['불붙은 공격', '모두 7초 동안 공격력 90% 증가', '불꽃'], ['응급 처치', '파트너 즉시 부활 또는 체력 60% 회복', '응급']] },
+      { name: '불길', short: '불길', wait: 12, ups: [['불타는 발자국', '6초 동안 지나간 길에 불길', '발자국'], ['불 고리', '7초 동안 몸을 도는 불', '불 고리'], ['화산', '땅에서 솟아 주변에 불덩이 발사', '화산']] }, { name: '뼈다귀 비', short: '뼈다귀 비', wait: 40, ups: [['거대 뼈다귀', '하늘에서 떨어지는 초대형 한 방', '초대형'], ['쫓아가는 불뼈', '적을 따라가는 불뼈다귀 18개', '유도탄']] }],
+    husky: [rollDef, { name: '썰매 돌진', short: '썰매', wait: 7, ups: [['튕기는 썰매', '다음 적에게 방향을 바꿔 4번 돌진', '4연속'], ['얼음길', '지나간 길에 적을 얼리는 빙판', '얼음길'], ['함께 썰매', '가까운 파트너와 함께 2배 피해로 돌진', '함께']] },
+      { name: '얼음벽', short: '얼음벽', wait: 13, ups: [['얼음 감옥', '앞쪽의 적을 가두고 얼림', '감옥'], ['굴러가는 눈덩이', '점점 커지며 적을 깔아뭉갬', '눈덩이'], ['얼음탑', '10초 동안 자동으로 공격하는 탑', '얼음탑']] }, { name: '눈사태', short: '눈사태', wait: 40, ups: [['사방 눈사태', '네 방향으로 동시에 눈사태', '사방'], ['모두 얼리기', '주변의 모든 적을 5초 동안 얼림', '빙하기']] }]
   };
   const ahead = (p, a, d) => ({ x: p.x + Math.sin(a) * d, y: p.y + Math.cos(a) * d });
   function aim(p) { // 가장 가까운 적 쪽으로. 없으면 보는 쪽
@@ -861,29 +847,161 @@
     const n = area(p.x, p.y, r, (f) => { hurt(f, pow(26, 7), p); react(f, 'wind', p, 2.1); }); if (S.mode !== 'playing') return;
     freeze(.1, 9); moment(n * 4, `${nameOf(p.i)} · 크게 짖기 ${n}마리 적중`, p.x, p.y);
   }
-  function giveShield(p, amount, pop) { p.shield = Math.max(p.shield, amount); p.shieldFor = 7; p.shieldPop = pop; ring(p.x, p.y, 60, .5, '#a8f0fb', true); note(p.x, p.y - 30, '거품 방패', 1); }
-  function endShield(p) { p.shield = 0; p.shieldFor = 0; burst(p.x, p.y, '#d9fbff', 12, 150); if (p.shieldPop) { ring(p.x, p.y, 140, .35, '#a8f0fb', true); area(p.x, p.y, 140, (f) => { hurt(f, pow(24, 6), p); react(f, 'wind', p, 1.3); }); } }
-  const CAST = {
-    pome: [null, (p, u) => { bark(p, u === 0 ? 330 : 235); if (u === 1) S.later.push({ t: .9, fn: () => { if (!p.down) bark(p, 235); } }); },
-      (p, u) => { zone('whirl', ahead(p, aim(p), 150), p, { life: u === 0 ? 4.4 : 3.2, r: u === 0 ? 250 : 185, dmg: pow(7, 1.8) * (u === 1 ? 2 : 1) }); beep('up'); },
-      (p) => { zone('typhoon', p, p, { life: 5, r: 290, dmg: pow(14, 4), every: .45 }); beep('boss'); freeze(.08, 9); }],
-    malti: [null, (p, u) => { for (const d of u === 1 ? [95, -95] : [95]) S.lures.push({ uid: ++S.uid, ...ahead(p, p.yaw, d), life: 4.2, by: p, big: u === 0 ? 1.6 : 1 }); beep('pick'); },
-      (p, u) => { const mate = S.players.find((q) => q !== p && !q.down), n = pow(45, 6) * (u === 0 ? 1.6 : 1); giveShield(p, mate ? n * .5 : n, u === 1); if (mate) giveShield(mate, n, u === 1); beep('up'); },
-      (p) => { zone('dome', p, p, { life: 4, r: 230, every: .3 }); beep('joint'); freeze(.08, 6); }],
-    poodle: [null, (p, u) => {
-      const k = u === 0 ? .45 : .3; for (const q of S.players) { if (q.down) { if (S.revives > 0) q.revive = Math.min(.95, q.revive + .5); continue; } q.hp = Math.min(q.maxHp, q.hp + q.maxHp * k); if (u === 1) q.cheer = 5; ring(q.x, q.y, 70, .6, '#ffb3bd', true); burst(q.x, q.y, '#ff9fae', 14, 130); note(q.x, q.y + 74, u === 1 ? '회복 · 공격력 증가' : `체력 +${Math.round(k * 100)}%`, 1.1); } beep('up'); },
-      (p, u) => { const a = aim(p); zone('fire', ahead(p, a, 24), p, { a, life: u === 0 ? 6.5 : 4.5, r: u === 0 ? 390 : 270, dmg: pow(9, 2.2) * (u === 1 ? 2 : 1) }); beep('boss'); },
-      (p) => { zone('bones', p, p, { life: 3.4, r: 430, dmg: pow(26, 6), every: .13 }); beep('boss'); }],
-    husky: [null, (p, u) => { p.dash = .34 * (u === 0 ? 1.5 : 1); p.dashAng = p.yaw; p.safe = Math.max(p.safe, .5); p.dashHit = new Set(); beep('boss'); freeze(.05, 5); },
-      (p, u) => { const a = aim(p); zone('wall', ahead(p, a, 95), p, { a, life: 5, r: u === 0 ? 230 : 145, every: .7, boom: u === 1 }); beep('pick'); },
-      (p) => { const a = aim(p); zone('snow', ahead(p, a, -140), p, { a, life: 1.5, r: 250, dmg: pow(70, 15) }); beep('boss'); freeze(.08, 11); }]
+  function giveShield(p, amount, pop) { p.shield = Math.max(p.shield, amount); p.shieldFor = 7; p.shieldPop = pop === 2; p.shieldRe = pop === 0; ring(p.x, p.y, 60, .5, '#a8f0fb', true); note(p.x, p.y - 30, '거품 방패', 1); }
+  function endShield(p) { p.shield = 0; p.shieldFor = 0; burst(p.x, p.y, '#d9fbff', 12, 150); if (p.shieldPop) { ring(p.x, p.y, 210, .4, '#a8f0fb', true); area(p.x, p.y, 210, (f) => { hurt(f, pow(70, 16), p); react(f, 'wind', p, 1.8); }); } }
+  const CAST = { // u: 고른 진화. -1이면 처음 기술
+    pome: [null, (p, u) => {
+      if (u === 0) { const a = aim(p); for (let k = 1; k < 7; k++) { const c = ahead(p, a, k * 82); ring(c.x, c.y, 40 + k * 7, .28 + k * .05, k % 2 ? '#eafbe0' : p.b.glow, true); } beep('joint'); const n = lineHit(p, a, 520, 62, pow(85, 22), 'wind', 2.4); if (S.mode !== 'playing') return; freeze(.1, 10); moment(n * 4, `${nameOf(p.i)} · 직선 음파 ${n}마리 적중`, p.x, p.y); return; }
+      if (u === 1) { bark(p, 200); for (const [q, r] of [[.55, 290], [1.1, 390]]) S.later.push({ t: q, fn: () => { if (!p.down) bark(p, r); } }); return; }
+      if (u === 2) { ring(p.x, p.y, 330, .5, '#e08bff', true); beep('joint'); const n = area(p.x, p.y, 330, (f) => { hurt(f, pow(14, 4), p); if (f !== S.boss) f.mad = 4; }); if (S.mode !== 'playing') return; freeze(.08, 8); moment(n * 3, `호통 · ${n}마리 혼란`, p.x, p.y); return; }
+      bark(p, 235); },
+      (p, u) => { beep('up'); const a = aim(p), at = ahead(p, a, 150); if (u === 0) zone('hole', at, p, { life: 3.4, r: 320, dmg: pow(8, 2.2) }); else if (u === 1) zone('whirl', p, p, { life: 7, r: 170, dmg: pow(9, 2.4), on: p }); else if (u === 2) for (const d of [-.55, 0, .55]) zone('whirl', ahead(p, a + d, 60), p, { life: 2.8, r: 150, dmg: pow(9, 2.4), vx: Math.sin(a + d) * 170, vy: Math.cos(a + d) * 170 }); else zone('whirl', at, p, { life: 3.2, r: 185, dmg: pow(7, 1.8) }); },
+      (p, u) => { zone(u === 0 ? 'storm' : 'typhoon', p, p, { life: u === 1 ? 6 : 5, r: u === 0 ? 320 : 290, dmg: pow(14, 4), every: .45, fly: u === 1 }); beep('boss'); freeze(.08, 9); }],
+    malti: [null, (p, u) => {
+      if (u === 0) { zone('ball', p, p, { life: 6, r: 20, dmg: pow(30, 8), hop: 12 }); beep('up'); return; }
+      if (u === 1) { const near = targets().filter((f) => !f.dead && dist(f, p) < 420).sort((x, y) => dist(x, p) - dist(y, p)).slice(0, 5); for (const f of near) S.lures.push({ uid: ++S.uid, x: f.x, y: f.y, life: 1.3, by: p, big: 1.25, on: f }); beep('pick'); if (!near.length) p.cd[1] = 1; return; }
+      S.lures.push({ uid: ++S.uid, ...ahead(p, p.yaw, 95), life: u === 2 ? 5 : 4.2, by: p, big: u === 2 ? 1.5 : 1, dance: u === 2 }); beep('pick'); },
+      (p, u) => { const mate = S.players.find((q) => q !== p && !q.down), n = pow(45, 6), full = u === 1; giveShield(p, full ? n * 2 : mate ? n * .5 : n, u); if (mate) giveShield(mate, full ? n * 2 : n, u); if (full) for (const q of S.players) if (!q.down) q.hp = Math.min(q.maxHp, q.hp + q.maxHp * .25); beep('up'); },
+      (p, u) => { beep('joint');
+        if (u === 0) { ring(p.x, p.y, 560, .8, '#d9fbff', true); const n = area(p.x, p.y, 560, (f) => { hurt(f, pow(46, 12), p); if (f !== S.boss) { f.vz = 330; f.h = Math.max(1, f.h || 0); f.fall = pow(60, 14); } }); if (S.mode !== 'playing') return; freeze(.12, 12); moment(n * 4, `띄우는 방울 ${n}마리 적중`, p.x, p.y); return; }
+        if (u === 1) { ring(p.x, p.y, 900, 1, '#bfe0ff', true); ring(p.x, p.y, 600, .8, '#ffffff', true); for (const f of targets()) f.stun = f === S.boss ? 2.4 : 4; for (const s of S.shots) if (s.foe) s.life = 0; S.slowmo = Math.max(S.slowmo, 1); freeze(.15, 8); toast('시간 정지'); return; }
+        zone('dome', p, p, { life: 4, r: 230, every: .3 }); freeze(.08, 6); }],
+    poodle: [null, (p, u) => { beep('up');
+      if (u === 0) { zone('lawn', p, p, { life: 8, r: 150, every: .5 }); ring(p.x, p.y, 150, .6, '#ffb3bd', true); return; }
+      for (const q of S.players) {
+        if (q.down) { if (S.revives > 0) q.revive = u === 2 ? .999 : Math.min(.95, q.revive + .5); if (u === 2 && S.revives > 0) q.aid = .3; continue; }
+        const k = u === 2 ? .6 : .3; q.hp = Math.min(q.maxHp, q.hp + q.maxHp * k); if (u === 1) { q.cheer = 7; q.cheerX = 1.9; } if (u === 2) q.safe = Math.max(q.safe, 2); ring(q.x, q.y, 70, .6, u === 1 ? '#ff9a4d' : '#ffb3bd', true); burst(q.x, q.y, u === 1 ? '#ff9a3d' : '#ff9fae', 14, 130); note(q.x, q.y + 74, u === 1 ? '공격력 90% 증가' : `체력 +${Math.round(k * 100)}%`, 1.1); } },
+      (p, u) => { const a = aim(p); beep('boss'); if (u === 0) { p.trail = 6; p.trailKind = 'ember'; } else if (u === 1) zone('orbit', p, p, { life: 7, r: 105, dmg: pow(13, 3.4), every: .3 }); else if (u === 2) { const at = ahead(p, a, 150); zone('volcano', at, p, { life: 5, r: 270, dmg: pow(32, 8), every: .28 }); area(at.x, at.y, 110, (f) => { hurt(f, pow(50, 12), p); react(f, 'wind', at, 1.6); }); ring(at.x, at.y, 110, .4, '#ff9a3d', true); freeze(.08, 10); } else zone('fire', ahead(p, a, 24), p, { a, life: 4.5, r: 270, dmg: pow(9, 2.2) }); },
+      (p, u) => { beep('boss'); if (u === 0) { const c = targets().filter((f) => !f.dead && dist(f, p) < 420).sort((x, y) => dist(x, p) - dist(y, p))[0] || ahead(p, p.yaw, 120); zone('bigbone', c, p, { life: 1, r: 300, dmg: pow(210, 48) }); } else if (u === 1) for (let k = 0; k < 18; k++) { const a = k / 18 * TAU; S.shots.push({ uid: ++S.uid, p, id: 'poodle', home: true, x: p.x, y: p.y, vx: Math.cos(a) * 430, vy: Math.sin(a) * 430, r: 11, damage: pow(58, 13), pierce: 2, life: 2.6, hits: new Set() }); } else zone('bones', p, p, { life: 3.4, r: 430, dmg: pow(26, 6), every: .13 }); }],
+    husky: [null, (p, u) => { beep('boss'); dashOff(p, p.yaw, .34, pow(34, 8) * (u === 2 ? 2 : u >= 0 ? 1.4 : 1), { dashMode: u, hops: u === 0 ? 3 : 0 }); if (u === 2) { const m = S.players.find((q) => q !== p && !q.down && dist(p, q) < 260); if (m) { m.x = p.x - Math.sin(p.yaw) * 34; m.y = p.y - Math.cos(p.yaw) * 34; dashOff(m, p.yaw, .5, pow(34, 8) * 2); p.dash = .5; } } },
+      (p, u) => { const a = aim(p); beep('pick'); if (u === 0) zone('cage', ahead(p, a, 150), p, { life: 3.4, r: 150, every: .5, dmg: pow(12, 3.2) }); else if (u === 1) zone('roll', ahead(p, a, 40), p, { a, life: 2.4, r: 30, dmg: pow(44, 11), every: 9 }); else if (u === 2) zone('tower', ahead(p, a, 80), p, { life: 10, r: 420, every: .45, dmg: pow(24, 6) }); else zone('wall', ahead(p, a, 95), p, { a, life: 5, r: 145, every: .7 }); },
+      (p, u) => { const a = aim(p); beep('boss'); freeze(.08, 11); if (u === 0) for (let k = 0; k < 4; k++) zone('snow', ahead(p, a + k * TAU / 4, 20), p, { a: a + k * TAU / 4, life: 1.2, r: 190, dmg: pow(75, 17) }); else if (u === 1) { ring(p.x, p.y, 700, .8, '#dff4ff', true); const n = area(p.x, p.y, 700, (f) => { hurt(f, pow(50, 12), p); f.ice = f === S.boss ? 1.5 : 5; f.kx = f.ky = 0; }); if (S.mode !== 'playing') return; moment(n * 3, `${n}마리 빙결`, p.x, p.y); } else zone('snow', ahead(p, a, -140), p, { a, life: 1.5, r: 250, dmg: pow(70, 15) }); }]
   };
+  /* ───────── 무기: 원거리 · 칼 · 주먹 ───────── */
+  const WEAPONS = ['range', 'sword', 'fist'], ELEMENT = { pome: 'wind', malti: 'bubble', poodle: 'fire', husky: 'ice' };
+  const WEAPON_CARDS = [{ id: 'sword', name: '칼', label: '근접 무기', text: '앞을 넓게 베는 3연속 공격. 세 번째는 회전 베기' }, { id: 'fist', name: '주먹', label: '근접 무기', text: '아주 가까이서 빠른 연타. 세 번째는 적을 날려 보냄' }, { id: 'range', name: '원거리', label: '지금 방식 강화', text: '지금 공격 유지. 공격력 35% 증가' }];
+  const WSK = { // 칼과 주먹을 고른 강아지가 레벨 4에 배우는 기술
+    sword: [['회전 베기', '칼을 돌려 주변의 적을 계속 베기', '회전'], ['돌진 베기', '앞으로 빠르게 지나가며 크게 베기', '돌진'], ['칼날 날리기', '적을 뚫고 가는 칼날 3개 발사', '칼날']],
+    fist: [['연속 펀치', '눈앞의 적에게 12번 연속 펀치', '연타'], ['어퍼컷', '앞의 적을 하늘로 띄우는 강한 한 방', '어퍼컷'], ['땅 내려찍기', '주변의 적에게 큰 피해와 기절', '내려찍기']]
+  };
+  const armed = (p) => p.wp === 'sword' || p.wp === 'fist';
+  function skillOf(p, s) {
+    const def = SK[p.b.id][s], u = s ? p.up[s] : -1; if (!s || !(u >= 0)) return { ...def, ic: s ? p.b.id + s : 'roll' };
+    const arm = s === 1 && armed(p), up = (arm ? WSK[p.wp] : def.ups)[u] || def.ups[0]; return { name: up[0], short: up[2], wait: arm ? 7.5 : def.wait, ic: arm ? `${p.wp}${u}` : `e-${p.b.id}${s}${u}` };
+  }
+  function swing(p, a, kind, n, reach, x = p.x, y = p.y) { S.swings.push({ i: p.i, x, y, a, kind, n, reach, life: .2, full: .2 }); emit(['h', p.i, Math.round(a * 100) / 100, kind, n, Math.round(reach), Math.round(x), Math.round(y)]); }
+  function melee(p) {
+    const fist = p.wp === 'fist', k = p.range / p.b.range, reach = (fist ? 62 : 92) * Math.min(1.9, k) + (fist ? 0 : p.extra * 9); let foe = null, bd = reach + 26;
+    for (const f of targets()) { const d = dist(f, p) - f.r; if (!f.dead && d < bd) { bd = d; foe = f; } } if (!foe) { p.cool = .05; return; }
+    p.combo = S.time - (p.comboAt || 0) > 1.1 ? 0 : ((p.combo || 0) + 1) % 3; p.comboAt = S.time; const last = p.combo === 2, a = Math.atan2(foe.x - p.x, foe.y - p.y), wide = fist ? .75 : last ? 3.2 : 1.25;
+    p.cool = (fist ? .25 : .5) * (p.cadence / p.b.cadence) * (last ? 1.35 : 1) * quick(p); if (!(p.moving > .1)) p.yawTo = a; const far = last && !fist ? reach * 1.25 : reach;
+    const dmg = (fist ? 18 : 34) * (p.damage / p.b.damage) * (last ? fist ? 2.6 : 1.7 : 1) * (1 + (fist ? p.extra * .18 : 0)); swing(p, a, fist ? 'f' : 's', p.combo, far); let n = 0;
+    for (const f of targets()) {
+      if (f.dead || dist(f, p) > far + f.r) continue; const q = Math.atan2(f.x - p.x, f.y - p.y) - a; if (Math.abs(Math.atan2(Math.sin(q), Math.cos(q))) > wide && dist(f, p) > f.r + 18) continue;
+      n++; hurt(f, dmg, p, p); react(f, ELEMENT[p.b.id], p, last ? 1.1 : .35); if (last && fist && f !== S.boss) { f.vz = 190; f.h = Math.max(1, f.h || 0); f.kx = Math.sin(a) * 330; f.ky = Math.cos(a) * 330; } burst(f.x, f.y, p.b.light, last ? 7 : 3, last ? 190 : 110); if (S.mode !== 'playing') return;
+    }
+    if (!n) return; if (S.duo) S.gauge = Math.min(100, S.gauge + .55 * S.bond); beep(last ? 'hit' : 'pick'); if (last) freeze(fist ? .03 : .04, fist ? 3 : 4); else S.shake = Math.max(S.shake, 1.5);
+  }
+  const quick = (p) => (p.rel.includes('glass') ? .55 : 1) * (p.own.tempo >= 2 && Math.random() < .25 ? .15 : 1);
+  function lineHit(p, a, len, w, dmg, kind, power) { const sn = Math.sin(a), cs = Math.cos(a); let n = 0; for (const f of targets()) { const u = clamp((f.x - p.x) * sn + (f.y - p.y) * cs, 0, len); if (f.dead || Math.hypot(f.x - p.x - sn * u, f.y - p.y - cs * u) > w + f.r) continue; n++; hurt(f, dmg, p); react(f, kind, p, power); if (S.mode !== 'playing') break; } return n; }
+  const CASTW = {
+    sword: [(p) => { zone('spin', p, p, { life: 1.5, r: 125, dmg: pow(17, 4.2) * might(p), every: .14 }); beep('up'); },
+      (p) => { dashOff(p, aim(p), .27, pow(64, 15) * might(p)); beep('boss'); },
+      (p) => { const a = aim(p); for (const d of [-.3, 0, .3]) S.shots.push({ uid: ++S.uid, p, id: 'blade', x: p.x, y: p.y, vx: Math.sin(a + d) * 520, vy: Math.cos(a + d) * 520, r: 24, damage: pow(40, 9) * might(p), pierce: 99, life: .95, hits: new Set() }); swing(p, a, 's', 2, 110); beep('up'); }],
+    fist: [(p) => { zone('flurry', p, p, { life: 1.05, r: 74, dmg: pow(16, 3.6) * might(p), every: .085 }); beep('boss'); },
+      (p) => { const a = aim(p), at = ahead(p, a, 60); swing(p, a, 'f', 2, 110); ring(at.x, at.y, 100, .35, '#ffe0b0', true); const n = area(at.x, at.y, 96, (f) => { hurt(f, pow(70, 16) * might(p), p); react(f, 'wind', p, 3.2); }); if (S.mode !== 'playing') return; freeze(.1, 10); beep('joint'); moment(n * 5, `${nameOf(p.i)} · 어퍼컷 ${n}마리 적중`, at.x, at.y); },
+      (p) => { for (const [r, t] of [[200, .5], [140, .4], [80, .3]]) ring(p.x, p.y, r, t, '#ffd08a', true); burst(p.x, p.y, '#c9b48a', 18, 280); p.safe = Math.max(p.safe, .5); const n = area(p.x, p.y, 195, (f) => { hurt(f, pow(54, 13) * might(p), p); react(f, 'wind', p, 1); f.stun = f === S.boss ? .7 : 1.9; }); if (S.mode !== 'playing') return; freeze(.1, 12); beep('joint'); moment(n * 4, `${nameOf(p.i)} · 땅 내려찍기 ${n}마리 적중`, p.x, p.y); }]
+  };
+  const might = (p) => Math.sqrt(p.damage / p.b.damage); // 공격력 카드가 기술에도 절반쯤 먹힘
+  function dashOff(p, a, time, dmg, o = {}) { Object.assign(p, { dash: time, dashAng: a, dashDmg: dmg, dashHit: new Set(), dashMode: -1, roll: 0, ...o }); p.safe = Math.max(p.safe, time + .25); freeze(.05, 5); }
+
+  /* ───────── 성장 창: 무기 · 능력치 · 스킬 진화 · 쿨타임 · 합동기 · 유물 ───────── */
+  const R2 = (n) => (n < 10 ? Math.round(n * 10) / 10 : Math.round(n));
+  const stats = [ // show: 고르기 전후 값, two: 두 번 모으면 붙는 보너스
+    { id: 'power', name: '공격력', text: '공격 피해 60% 증가, 공격 크기 증가', show: (p) => [`공격력 ${R2(p.damage)}`, R2(p.damage * 1.6)], two: '처치한 적 폭발', apply: (p) => { p.damage *= 1.6; p.big += .35; } },
+    { id: 'tempo', name: '공격 속도', text: '공격 속도 45% 증가', show: (p) => [`초당 ${R2(1 / p.cadence)}회`, `${R2(1.45 / p.cadence)}회`], two: '네 번에 한 번 즉시 추가 공격', apply: (p) => { p.cadence /= 1.45; } },
+    { id: 'haste', name: '이동 속도', text: '이동 속도 20% 증가, 빛나는 발자국', show: (p) => [`속도 ${R2(p.speed)}`, R2(p.speed * 1.2)], two: '구르기 쿨타임 절반', apply: (p) => { p.speed *= 1.2; if (p.own.haste === 2) p.cdk[0] *= .5; } },
+    { id: 'heart', name: '체력', text: '최대 체력 +70, 체력 전부 회복', show: (p) => [`체력 ${R2(p.maxHp)}`, R2(p.maxHp + 70)], two: '초당 체력 3 회복', apply: (p) => { p.maxHp += 70; if (!p.down) p.hp = p.maxHp; if (p.own.heart === 2) p.regen += 3; } },
+    { id: 'reach', name: '사거리', text: '공격 거리 30%, 획득 범위 2배 증가', show: (p) => [`거리 ${R2(p.range)}`, R2(p.range * 1.3)], two: '맞은 적 이동 속도 감소', apply: (p) => { p.range *= 1.3; p.magnet += 75; } },
+    { id: 'many', name: '추가 공격', text: '한 번에 나가는 공격 +2', show: (p) => [`추가 ${p.extra}`, p.extra + 2], two: '원거리 공격 적 2마리 관통', apply: (p) => { p.extra += 2; } },
+    { id: 'guard', name: '방어력', text: '받는 피해 22% 감소', show: (p) => [`피해 감소 ${Math.round(p.armor * 100)}%`, `${Math.round(Math.min(.6, p.armor + .22) * 100)}%`], two: '피격 시 주변 적 밀쳐냄', apply: (p) => { p.armor = Math.min(.6, p.armor + .22); } },
+    { id: 'bond', duo: true, name: '빛줄 강화', text: '합동기 충전 속도 70% 증가', show: () => [`충전 ${Math.round(S.bond * 100)}%`, `${Math.round((S.bond + .7) * 100)}%`], two: '빛줄 피해 3배', apply: () => { S.bond += .7; } }
+  ];
+  const relics = [
+    { id: 'bomb', name: '구르기 폭탄', text: '구르기한 자리에 폭탄 설치' }, { id: 'phoenix', name: '불사조 깃털', text: '쓰러질 때 한 번 체력 60%로 부활' },
+    { id: 'twin', duo: true, name: '쌍둥이 목걸이', text: '빛줄로 이어진 동안 공격력 80% 증가' }, { id: 'glass', name: '유리 대포', text: '최대 체력 절반, 공격 속도 80% 증가', apply: (p) => { p.maxHp = Math.round(p.maxHp / 2); p.hp = Math.min(p.hp, p.maxHp); } },
+    { id: 'storm', name: '번개 방울', text: '25마리 처치마다 적 6마리에 번개' }, { id: 'rage', name: '붉은 스카프', text: '체력이 낮을수록 공격력 최대 2.2배' }, { id: 'drain', name: '하트 간식', text: '적 처치 시 체력 2 회복' }
+  ];
+  const JOINTS = {
+    cross: { name: '교차 베기', how: '마주 보고 동시에 구르기', text: '마주 보고 동시에 구르면 X자로 크게 베기' }, sling: { name: '새총', how: '끝까지 벌렸다가 동시에 마주 구르기', text: '빛줄을 끝까지 당긴 뒤 동시에 마주 구르면 적을 뚫고 발사' },
+    spin: { name: '회오리 줄', how: '한 명은 멈추고 한 명이 한 바퀴 돌기', text: '한 명은 멈추고 한 명이 한 바퀴 돌면 주변을 쓸어버림' }, wrap: { name: '포위 묶기', how: '적을 사이에 두고 갈라졌다 만나기', text: '양쪽으로 갈라졌다가 만나면 안에 든 적을 묶고 폭발' },
+    back: { name: '등 맞대기', how: '등을 맞대고 1초 멈추기', text: '등을 맞대고 1초 버티면 5초 동안 공격을 튕겨 냄' }
+  };
+  const TITLES = { weapon: ['무기 선택', '이제부터 쓸 공격 방식 선택'], stat: ['능력치 선택', '같은 카드 2번 선택 시 보너스 효과'], evo: ['스킬 진화', '스킬이 새로운 기술로 변경'], cool: ['쿨타임 감소', '더 자주 쓸 스킬 선택'], joint: ['합동기 배우기', '서로 다른 카드를 고르면 둘 다 획득'], relic: ['유물 선택', '게임 종료까지 유지되는 특별한 효과'], learn: ['합동기 준비 완료', '둘의 동작으로 발동하는 기술'] };
+  const windowAt = (lv) => ({ 2: 'weapon', 4: 'evo1', 6: 'stat', 8: 'evo2', 10: 'cool', 12: 'evo3', 14: 'stat', 16: 'cool' })[lv] || 'stat';
+  function levelGain() { // 창은 짝수 레벨에만. 사이 레벨에는 조금씩 저절로 강해짐
+    for (const p of S.players) { p.damage *= 1.05; p.maxHp *= 1.03; if (!p.down) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * .12); note(p.x, p.y - 44, `레벨 ${S.level}`, 1.1); ring(p.x, p.y, 60, .4, '#ffe08a'); }
+    if (S.level % 2 === 0) S.queue.push({ k: windowAt(S.level), lv: S.level }); else beep('up');
+    if (S.level === UNLOCK[2]) toast('새 스킬 해금'); else if (S.level === UNLOCK[3]) toast('필살기 해금');
+  }
+  const some = (pool, n) => { const out = []; while (out.length < Math.min(n, pool.length)) { const u = pick(pool); if (!out.includes(u)) out.push(u); } return out; };
+  function offers(k) { // [1P 카드, 2P 카드, 둘이 같은 카드인지]
+    const both2 = (list) => [list, list, true];
+    if (k === 'weapon') return both2(WEAPON_CARDS.map((c) => ({ ...c, ic: c.id })));
+    if (k === 'learn') return both2([{ id: 'cross', name: JOINTS.cross.name, label: '첫 합동기', text: '막대가 가득 차면 마주 보고 동시에 구르기. 0.2초 안에 맞으면 위력 2배', ic: 'cross' }]);
+    if (k === 'joint') return both2(some(Object.keys(JOINTS).filter((id) => !S.moves.includes(id)), 3).map((id) => ({ id, name: JOINTS[id].name, label: '합동기', text: JOINTS[id].text, ic: id })));
+    if (k === 'relic') return both2(some(relics.filter((r) => (S.duo || !r.duo) && !S.players.some((p) => p.rel.includes(r.id))), 3).map((r) => ({ id: r.id, name: r.name, label: '유물', text: r.text, ic: `x-${r.id}` })));
+    if (k === 'stat') return both2(some(stats.filter((u) => S.duo || !u.duo), 3).map((u) => ({ id: u.id, name: u.name, label: '능력치', text: u.text, ic: u.id, sub: S.players.map((p) => { const [a, b] = u.show(p), n = p.own[u.id] || 0; return [`${a} → ${b}`, n === 1 ? `보너스 획득: ${u.two}` : n ? '' : `2번 모으면: ${u.two}`]; }) })));
+    const each = S.players.map((p) => {
+      if (k === 'cool') return [1, 2, 3].map((s) => { const d = skillOf(p, s), w = R2(d.wait * p.cdr * p.cdk[s]); return { id: s, name: d.name, label: '쿨타임 45% 감소', text: `${w}초 → ${R2(w * .55)}초`, ic: d.ic }; });
+      const s = +k[3], arm = s === 1 && armed(p), def = SK[p.b.id][s]; return (arm ? WSK[p.wp] : def.ups).map(([name, text], n) => ({ id: n, name, label: arm ? '새 무기 기술' : `${def.name} 진화`, text, ic: arm ? `${p.wp}${n}` : `e-${p.b.id}${s}${n}` }));
+    });
+    return [each[0], each[1] || each[0], false];
+  }
+  function gain(k, p, id) { // 고른 카드를 적용
+    if (k === 'weapon') { p.wp = id; if (id === 'range') p.damage *= 1.35; else { p.armor = Math.min(.6, p.armor + .15); p.maxHp += 20; p.hp = Math.min(p.maxHp, p.hp + 20); } }
+    else if (k === 'stat') { p.own[id] = (p.own[id] || 0) + 1; stats.find((u) => u.id === id).apply(p); }
+    else if (k === 'joint') { if (!S.moves.includes(id)) S.moves.push(id); } else if (k === 'relic') { p.rel.push(id); const r = relics.find((u) => u.id === id); if (r.apply) r.apply(p); }
+    else if (k === 'cool') { p.cdk[id] *= .55; p.cd[id] *= .55; } else if (k.startsWith('evo')) { p.up[+k[3]] = id; p.cd[+k[3]] = 0; }
+  }
+
+  /* ───────── 합동기: 막대가 찬 뒤 둘의 동작으로 발동 ───────── */
+  const newPair = () => ({ trail: [[], []], maxD: 0, trailIn: 0, trailT: 0, taut: 0, tautAt: -9, circ: [0, 0], circT: [0, 0], ang: [null, null], back: 0, last: null });
+  const inLoop = (o, poly) => { let hit = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a.y > o.y) !== (b.y > o.y) && o.x < (b.x - a.x) * (o.y - a.y) / (b.y - a.y) + a.x) hit = !hit; } return hit; };
+  function updateJoint(dt) {
+    const [a, b] = S.players; if (S.gauge < 100 || a.down || b.down) { S.pair = newPair(); a.rollAt = b.rollAt = -9; return; }
+    if (!S.taught) { S.taught = true; S.queue.push({ k: 'learn', lv: S.level }); return; }
+    const G = S.pair, d = dist(a, b) || 1, ux = (b.x - a.x) / d, uy = (b.y - a.y) / d, now = S.time, has = (id) => S.moves.includes(id), prev = G.last || [a, b], v = S.players.map((p, i) => Math.hypot(p.x - prev[i].x, p.y - prev[i].y) / Math.max(dt, .001)); G.last = [{ x: a.x, y: a.y }, { x: b.x, y: b.y }];
+    if (d > 205 && S.near) { G.taut += dt; if (G.taut > .5) { if (now - G.tautAt > 1 && has('sling')) note((a.x + b.x) / 2, (a.y + b.y) / 2 - 20, '장전 완료', .8); G.tautAt = now; } } else G.taut = 0;
+    if (a.rollAt > now - 1 && b.rollAt > now - 1 && a.rollTo > .55 && b.rollTo > .55) {
+      const gap = Math.abs(a.rollAt - b.rollAt); a.rollAt = b.rollAt = -9;
+      if (gap <= .5) { castJoint(has('sling') && now - G.tautAt < 1.2 ? 'sling' : 'cross', gap <= (S.online ? .3 : .2)); return; } S.gauge = 50; note((a.x + b.x) / 2, (a.y + b.y) / 2 - 20, '타이밍 실패 · 막대 절반 유지', 1.4); beep('down'); return;
+    }
+    if (has('spin')) for (const i of [0, 1]) { const c = S.players[i], o = S.players[1 - i], g = Math.atan2(o.y - c.y, o.x - c.x), was = G.ang[i]; G.ang[i] = g; if (!S.near || v[i] > 45 || d < 42 || was === null) { G.circ[i] = G.circT[i] = 0; continue; } const q = Math.atan2(Math.sin(g - was), Math.cos(g - was)); if (q * G.circ[i] < -.02) G.circ[i] = G.circT[i] = 0; G.circ[i] += q; if (Math.abs(G.circ[i]) > .2) G.circT[i] += dt; if (Math.abs(G.circ[i]) > 5.8) { castJoint('spin', G.circT[i] < 2.6, c); return; } }
+    if (has('wrap')) {
+      G.trailT += dt; if ((G.trailIn -= dt) <= 0) { G.trailIn = .1; G.trail[0].push({ x: a.x, y: a.y }); G.trail[1].push({ x: b.x, y: b.y }); if (G.trail[0].length > 80) for (const t of G.trail) t.shift(); } G.maxD = Math.max(G.maxD, d);
+      if (d < 60) { if (G.maxD > 130) { const poly = [...G.trail[0], ...G.trail[1].reverse()], inside = targets().filter((f) => !f.dead && inLoop(f, poly)); if (inside.length >= 3 || (S.boss && inside.includes(S.boss))) { castJoint('wrap', G.trailT < 3.2, null, inside); return; } } Object.assign(G, { trail: [[], []], maxD: 0, trailT: 0, trailIn: 0 }); }
+    }
+    if (has('back')) { const off = [-(Math.sin(a.yaw) * ux + Math.cos(a.yaw) * uy), Math.sin(b.yaw) * ux + Math.cos(b.yaw) * uy], ok = S.players.map((p, i) => { const k = d < 62 && off[i] > .5 && v[i] < 30; p.backAt = k ? p.backAt || now : 0; return k; }); G.back = ok[0] && ok[1] ? G.back + dt : 0; if (G.back > 1) castJoint('back', Math.abs(a.backAt - b.backAt) < .2); }
+  }
+  function castJoint(id = 'cross', perfect = false, center = null, inside = null) {
+    const [a, b] = S.players, x = center ? center.x : (a.x + b.x) / 2, y = center ? center.y : (a.y + b.y) / 2, kinds = [a.b.id, b.b.id], J = JOINTS[id]; S.gauge = 0; S.pair = newPair(); S.stats.joints++; if (perfect) S.stats.perfect = (S.stats.perfect || 0) + 1; beep('joint');
+    const power = (95 + S.level * 19) * (kinds.includes('husky') ? 1.35 : 1) * (perfect ? 2 : 1), el = kinds.includes('husky') ? 'ice' : kinds.includes('pome') ? 'wind' : 'fire', yaw = Math.atan2(b.x - a.x, b.y - a.y); let n = 0;
+    const smite = (f, k = 1) => { n++; if (kinds.includes('poodle')) f.stun = f === S.boss ? .8 : 1.6; hurt(f, power * k, pick(S.players)); react(f, el, { x, y }, 1.5); };
+    for (const p of S.players) { p.safe = Math.max(p.safe, 1); if (kinds.includes('malti')) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * .22); burst(p.x, p.y, p.b.light, 14, 220); } if (kinds.includes('pome')) for (const g of S.gems) if (dist(g, { x, y }) < 900) g.pull = true;
+    if (id === 'cross') { for (const s of [-1, 1]) swing(a, yaw + s * .7, 'x', 2, 240, x, y); ring(x, y, 240, .5, '#fff3b8', true); for (const f of targets()) if (!f.dead && dist(f, { x, y }) < 240 + f.r) { smite(f); if (S.mode !== 'playing') return; } }
+    else if (id === 'sling') { S.players.forEach((p, i) => dashOff(p, i ? yaw + Math.PI : yaw, .62, power * .9)); n = 3; }
+    else if (id === 'spin') zone('reel', { x, y }, a, { life: 2.2, r: 210, dmg: power * .36, every: .22 });
+    else if (id === 'wrap') { for (const f of inside) { f.bub = f === S.boss ? 0 : 1; f.kx = (x - f.x) * 2; f.ky = (y - f.y) * 2; } S.later.push({ t: .75, fn: () => { ring(x, y, 220, .5, '#ffe08a', true); burst(x, y, '#ffd24d', 30, 340); freeze(.1, 12); for (const f of inside) if (!f.dead && (f === S.boss || S.foes.includes(f))) { smite(f, 1.5); if (S.mode !== 'playing') return; } moment(n * 5, `포위 묶기 ${n}마리 적중`, x, y); } }); ring(x, y, 160, .7, '#fff3b8'); }
+    else zone('guardian', { x, y }, a, { life: perfect ? 8 : 5, r: 185, dmg: power * .2, every: .3 });
+    freeze(.12, 11); if (n) moment(n * 4 + 6, `${J.name} ${n}마리 적중`, x, y); note(x, y - 50, `${perfect ? '완벽! ' : ''}${J.name}`, 1.7);
+  }
   const can = (p, s) => !!p && !p.down && S.level >= UNLOCK[s] && p.cd[s] <= 0 && !(p.dash > 0) && !(p.roll > 0);
   function useSkill(i, s = 1) {
     if (S.mode !== 'playing') return; if (isGuest()) { send({ k: 'k', n: s }); const q = S.players[1]; if (s === 0 && can(q, 0) && !(q.pred > 0)) { const m = moveOf(1); q.rollAng = Math.hypot(m.x, m.y) > .15 ? Math.atan2(m.x, m.y) : q.yaw; q.yawTo = q.yaw = q.rollAng; q.pred = ROLL; q.predAt = performance.now(); q.cd[0] = 1.5; } return; }
-    const p = S.players[i]; if (!can(p, s)) return; const def = SK[p.b.id][s];
-    if (s === 0) { const m = moveOf(i); p.rollAng = Math.hypot(m.x, m.y) > .15 ? Math.atan2(m.x, m.y) : p.yaw; p.roll = ROLL; p.cd[0] = def.wait; burst(p.x, p.y, '#e6e3c4', 6, 90); return; }
-    p.cd[s] = def.wait * p.cdr; note(p.x, p.y - 44, def.name, 1); CAST[p.b.id][s](p, p.up[s]);
+    const p = S.players[i]; if (!can(p, s)) return; const def = skillOf(p, s);
+    if (s === 0) { const m = moveOf(i); p.rollAng = Math.hypot(m.x, m.y) > .15 ? Math.atan2(m.x, m.y) : p.yaw; p.roll = ROLL; p.cd[0] = def.wait * p.cdk[0]; p.rollAt = S.time; { const o = S.players[1 - i], d = o ? dist(p, o) || 1 : 1; p.rollTo = o && d < 380 ? (Math.sin(p.rollAng) * (o.x - p.x) + Math.cos(p.rollAng) * (o.y - p.y)) / d : 0; } if (p.rel.includes('bomb')) { const at = { x: p.x, y: p.y }; S.lures.push({ uid: ++S.uid, ...at, life: .75, by: p, big: 1.3, quiet: true }); } burst(p.x, p.y, '#e6e3c4', 6, 90); return; }
+    p.cd[s] = def.wait * p.cdr * p.cdk[s]; note(p.x, p.y - 44, def.name, 1); if (s === 1 && armed(p) && p.up[1] >= 0) CASTW[p.wp][p.up[1]](p); else CAST[p.b.id][s](p, p.up[s]);
   }
   function perfect(p) { // 맞기 직전에 구르면 적이 느려지고 잠깐 두 배로 세짐
     S.slowmo = 1.1; p.counter = 1.6; p.sharp = 4; S.stats.dodges++; note(p.x, p.y - 40, '완벽 회피! 반격', 1.2); ring(p.x, p.y, 120, .4, '#ffe08a', true); beep('up'); moment(9, `${nameOf(p.i)} · 완벽 회피`, p.x, p.y);
@@ -892,15 +1010,17 @@
     for (const l of S.later) { l.t -= dt; if (l.t <= 0) { l.fn(); if (S.mode !== 'playing') return; } } S.later = S.later.filter((l) => l.t > 0);
     for (const p of S.players) {
       p.cd = p.cd.map((c) => Math.max(0, c - dt)); for (const k of ['counter', 'cheer', 'sharp']) p[k] = Math.max(0, p[k] - dt);
-      if (p.down) { p.shield = p.roll = p.dash = 0; continue; }
+      p.fl = (p.own.haste ? 1 : 0) | (p.cheer > 0 ? 2 : 0); if (p.down) { p.shield = p.roll = p.dash = p.trail = 0; continue; }
+      if (p.trail > 0) { p.trail -= dt; if ((p.trailIn = (p.trailIn || 0) - dt) <= 0) { p.trailIn = .16; zone('ember', p, p, { life: 2.6, r: 40, dmg: pow(13, 3.2), every: .35 }); } }
       if (p.shield > 0 && (p.shieldFor -= dt) <= 0) { endShield(p); if (S.mode !== 'playing') return; }
       if (!(p.dash > 0)) continue;
-      p.dash -= dt; p.x += Math.sin(p.dashAng) * 760 * dt; p.y += Math.cos(p.dashAng) * 760 * dt; stay(p); p.yaw = p.yawTo = p.dashAng; p.moving = 1; puff(p, '#e8f7ff'); puff(p, '#bfe4ff');
-      for (const f of targets()) if (!p.dashHit.has(f) && dist(f, p) < f.r + 34) { p.dashHit.add(f); hurt(f, pow(34, 8), p); react(f, 'ice', ahead(p, p.dashAng, -20), 1.7); if (S.mode !== 'playing') return; if (p.dashHit.size === 1) freeze(.1, 8); }
-      if (p.dash <= 0) { if (p.up[1] === 1 && p.dashHit.size >= 5) p.cd[1] *= .5; ring(p.x, p.y, 90, .3, '#dff4ff', true); moment(p.dashHit.size * 5, `${nameOf(p.i)} · 썰매 돌진 ${p.dashHit.size}마리 적중`, p.x, p.y); }
+      p.dash -= dt; p.x += Math.sin(p.dashAng) * 760 * dt; p.y += Math.cos(p.dashAng) * 760 * dt; stay(p); if (p.dashMode === 1 && (p.trailIn = (p.trailIn || 0) - dt) <= 0) { p.trailIn = .05; zone('rime', p, p, { life: 4, r: 46, dmg: pow(6, 1.6), every: .5 }); } p.yaw = p.yawTo = p.dashAng; p.moving = 1; puff(p, '#e8f7ff'); puff(p, '#bfe4ff');
+      for (const f of targets()) if (!p.dashHit.has(f) && dist(f, p) < f.r + 34) { p.dashHit.add(f); hurt(f, p.dashDmg, p); react(f, p.b.id === 'husky' ? 'ice' : ELEMENT[p.b.id] === 'fire' ? 'fire' : 'wind', ahead(p, p.dashAng, -20), 1.7); burst(f.x, f.y, '#ffffff', 5, 200); if (S.mode !== 'playing') return; if (p.dashHit.size === 1) freeze(.1, 8); }
+      if (p.dash <= 0 && p.hops > 0) { const next = targets().filter((f) => !f.dead && dist(f, p) < 420 && dist(f, p) > 60).sort((x, y) => dist(x, p) - dist(y, p))[0]; p.hops--; if (next) { p.dashAng = Math.atan2(next.x - p.x, next.y - p.y); p.dash = .3; p.dashHit = new Set(); p.safe = Math.max(p.safe, .5); ring(p.x, p.y, 60, .25, '#dff4ff', true); continue; } }
+      if (p.dash <= 0) { ring(p.x, p.y, 90, .3, '#dff4ff', true); moment(p.dashHit.size * 5, `${nameOf(p.i)} · 돌진 ${p.dashHit.size}마리 적중`, p.x, p.y); }
     }
     for (const l of S.lures) {
-      l.life -= dt; if (l.life > 0) continue; const r = 95 * (l.big || 1); ring(l.x, l.y, r, .35, '#ffd9f0', true); burst(l.x, l.y, '#ffd24d', 12, 170);
+      l.life -= dt; if (l.on && !l.on.dead) { l.x = l.on.x; l.y = l.on.y; } if (l.dance) for (const f of S.foes) if (dist(f, l) < 175) { f.stun = Math.max(f.stun, .12); f.phase += dt * 9; } if (l.life > 0) continue; const r = 95 * (l.big || 1); ring(l.x, l.y, r, .35, '#ffd9f0', true); burst(l.x, l.y, '#ffd24d', 12, 170);
       const n = area(l.x, l.y, r, (f) => { hurt(f, pow(22, 6) * (l.big || 1), l.by); f.bub = f === S.boss ? 0 : 1.1; }); if (S.mode !== 'playing') return; if (n) freeze(.08, 6); moment(n * 4, `삑삑이 ${n}마리 적중`, l.x, l.y);
     }
     S.lures = S.lures.filter((l) => l.life > 0);
@@ -909,10 +1029,32 @@
   }
   function updateZone(z, dt) {
     const p = z.by, sn = Math.sin(z.a), cs = Math.cos(z.a); z.life -= dt; z.tick -= dt; const beat = z.tick <= 0; if (beat) z.tick += z.every; const over = z.life <= 0;
-    if (z.type === 'whirl') {
+    if (z.on) { z.x = z.on.x; z.y = z.on.y; if (z.on.down) z.life = 0; } if (z.vx) { z.x += z.vx * dt; z.y += z.vy * dt; }
+    const hit = (r, kind, k = 1) => area(z.x, z.y, r, (f) => { hurt(f, z.dmg, p); if (kind) react(f, kind, z, k); });
+    if (z.type === 'hole') {
+      for (const f of S.foes) { const d = dist(f, z) || 1; if (d < z.r) { const v = Math.min(d, 330 * dt); f.x += (z.x - f.x) / d * v; f.y += (z.y - f.y) / d * v; f.slow = .2; } }
+      if (beat) hit(z.r * .45); if (S.mode !== 'playing') return; if (over) { ring(z.x, z.y, 210, .45, '#c79bff', true); burst(z.x, z.y, '#c79bff', 30, 360); beep('joint'); z.dmg = pow(85, 20); const n = hit(210, 'wind', 1.8); if (S.mode !== 'playing') return; freeze(.1, 12); moment(n * 4, `블랙홀 ${n}마리 적중`, z.x, z.y); }
+    } else if (z.type === 'lawn') { if (beat) for (const q of S.players) if (!q.down && dist(q, z) < z.r) { q.hp = Math.min(q.maxHp, q.hp + q.maxHp * .05); note(q.x, q.y - 30, '회복', .5); }
+    } else if (z.type === 'ember') { if (beat) hit(z.r, 'fire', .4);
+    } else if (z.type === 'rime') { if (beat) area(z.x, z.y, z.r, (f) => { hurt(f, z.dmg, p); f.ice = Math.max(f.ice || 0, f === S.boss ? .2 : .7); });
+    } else if (z.type === 'orbit') { z.x = p.x; z.y = p.y; if (p.down) z.life = 0; if (beat) area(z.x, z.y, z.r + 24, (f) => { if (dist(f, z) < z.r - 46 - f.r) return; hurt(f, z.dmg, p); react(f, 'fire', z, .7); });
+    } else if (z.type === 'volcano') { if (beat) { const near = targets().filter((f) => !f.dead && dist(f, z) < z.r), f = near.length ? pick(near) : ahead(z, rand(0, TAU), rand(60, z.r)), at = { x: f.x, y: f.y }; S.later.push({ t: .32, fn: () => { ring(at.x, at.y, 62, .3, '#ff9a3d', true); burst(at.x, at.y, '#ff7a2e', 6, 170); area(at.x, at.y, 62, (o) => { hurt(o, z.dmg, p); react(o, 'fire', at, 1); }); } }); burst(z.x, z.y, '#ffb03d', 5, 150); }
+    } else if (z.type === 'bigbone') { if (over) { for (const k of [1, .66, .33]) ring(z.x, z.y, z.r * k, .6, '#ffb469', true); burst(z.x, z.y, '#ff9a4d', 34, 420); beep('joint'); const n = hit(z.r, 'wind', 2); if (S.mode !== 'playing') return; freeze(.16, 18); moment(n * 5, `거대 뼈다귀 ${n}마리 적중`, z.x, z.y); }
+    } else if (z.type === 'cage') { for (const f of S.foes) { const d = dist(f, z); if (d < z.r) f.ice = Math.max(f.ice || 0, .3); } if (beat) hit(z.r); if (S.mode !== 'playing') return; if (over) { ring(z.x, z.y, z.r, .4, '#dff4ff', true); z.dmg = pow(60, 14); hit(z.r, 'ice', 1.4); if (S.mode === 'playing') freeze(.08, 9); }
+    } else if (z.type === 'roll') { z.r = Math.min(105, z.r + dt * 42); z.x += sn * 250 * dt; z.y += cs * 250 * dt; for (const f of targets()) { if (f.dead || dist(f, z) > z.r + f.r) continue; if (f !== S.boss) { f.x += sn * 250 * dt; f.y += cs * 250 * dt; } if (z.hits.has(f)) continue; z.hits.add(f); hurt(f, z.dmg, p); f.ice = f === S.boss ? .3 : 1.2; if (S.mode !== 'playing') return; } if (over) { ring(z.x, z.y, z.r * 1.6, .4, '#ffffff', true); burst(z.x, z.y, '#ffffff', 26, 320); hit(z.r * 1.6, 'ice', 1.6); if (S.mode === 'playing') moment(z.hits.size * 4, `눈덩이 ${z.hits.size}마리 적중`, z.x, z.y); }
+    } else if (z.type === 'tower') { if (beat) { let f = null, bd = z.r; for (const o of targets()) { const d = dist(o, z); if (!o.dead && d < bd) { bd = d; f = o; } } if (f) { const a = Math.atan2(f.y - z.y, f.x - z.x); S.shots.push({ uid: ++S.uid, p, id: 'husky', x: z.x, y: z.y, vx: Math.cos(a) * 460, vy: Math.sin(a) * 460, r: 9, damage: z.dmg, pierce: 0, life: 1, hits: new Set() }); } }
+    } else if (z.type === 'ball') {
+      if (!z.to || z.to.dead) { let bd = 420; z.to = null; for (const o of targets()) { const d = dist(o, z); if (!o.dead && o !== z.was && d < bd) { bd = d; z.to = o; } } if (!z.to && z.was && !z.was.dead) z.to = z.was; }
+      const f = z.to; if (f) { const d = dist(f, z) || 1, v = Math.min(d, 640 * dt); z.x += (f.x - z.x) / d * v; z.y += (f.y - z.y) / d * v; if (d < f.r + 22) { z.was = f; z.to = null; ring(z.x, z.y, 46, .25, '#ffd9f0', true); beep('pick'); hurt(f, z.dmg, p); react(f, 'wind', p, .8); if (--z.hop <= 0) z.life = 0; if (S.mode !== 'playing') return; } } else if (p) { const d = dist(p, z) || 1; if (d > 60) { z.x += (p.x - z.x) / d * 300 * dt; z.y += (p.y - z.y) / d * 300 * dt; } }
+    } else if (z.type === 'spin') { z.x = p.x; z.y = p.y; if (p.down) z.life = 0; if (beat) { z.turn = (z.turn || 0) + 1.9; swing(p, z.turn, 's', 1, z.r); hit(z.r, ELEMENT[p.b.id], .5); }
+    } else if (z.type === 'flurry') { const q = ahead(p, p.yaw, 46); z.x = q.x; z.y = q.y; if (p.down) z.life = 0; if (beat) { z.turn = (z.turn || 0) + 1; swing(p, p.yaw, 'f', z.turn % 2, 74); const n = hit(z.r, ELEMENT[p.b.id], .25); S.shake = Math.max(S.shake, 3); if (S.mode !== 'playing') return; if (over) { hit(z.r * 1.2, 'wind', 2); freeze(.06, 8); } else if (n) beep('pick'); }
+    } else if (z.type === 'reel') { if (beat) { z.turn = (z.turn || 0) + 1.3; for (const q of [0, Math.PI]) swing(p, z.turn + q, 'x', 1, z.r, z.x, z.y); const n = hit(z.r, 'wind', .9); if (S.mode === 'playing') moment(n * 4, `회오리 줄 ${n}마리 적중`, z.x, z.y); }
+    } else if (z.type === 'guardian') { for (const q of S.players) if (!q.down && dist(q, z) < z.r) q.safe = Math.max(q.safe, .2); for (const s of S.shots) if (s.foe && dist(s, z) < z.r) { s.life = 0; burst(s.x, s.y, '#fff3b8', 4, 120); } for (const f of S.foes) { const d = dist(f, z) || 1; if (d < z.r + f.r) { f.x += (f.x - z.x) / d * 260 * dt; f.y += (f.y - z.y) / d * 260 * dt; } } if (beat) hit(z.r + 20);
+    } else if (z.type === 'whirl') {
       for (const f of S.foes) { const d = dist(f, z) || 1; if (d < z.r) { const v = Math.min(d, 190 * dt); f.x += (z.x - f.x) / d * v; f.y += (z.y - f.y) / d * v; } }
       if (beat) { const n = area(z.x, z.y, z.r * .6, (f) => hurt(f, z.dmg, p)); if (S.mode === 'playing') moment(n * 3, `${nameOf(p.i)} · 회오리 ${n}마리 적중`, z.x, z.y); }
-    } else if (z.type === 'typhoon') {
+    } else if (z.type === 'typhoon' || z.type === 'storm') {
+      if (z.fly) for (const q of S.players) if (!q.down) { q.safe = Math.max(q.safe, .25); const m = moveOf(q.i); q.x += m.x * q.speed * .8 * dt; q.y += m.y * q.speed * .8 * dt; stay(q); } if (z.type === 'storm' && beat) bolts(p, p, 3, 440, pow(48, 12)); if (S.mode !== 'playing') return;
       z.x = p.x; z.y = p.y; if (p.down) z.life = 0; if (beat) { ring(z.x, z.y, z.r, .4, '#dff3d8'); const n = area(z.x, z.y, z.r, (f) => { hurt(f, z.dmg, p); react(f, 'wind', z, 1.1); }); if (S.mode === 'playing') moment(n * 3, `${nameOf(p.i)} · 태풍 ${n}마리 적중`, z.x, z.y); }
     } else if (z.type === 'spark') {
       if (over) { for (const c of ['#ff8fb2', '#ffe08a', '#8fd8ff']) burst(z.x, z.y, c, 10, 300); ring(z.x, z.y, z.r, .4, '#ffe08a', true); beep('hit'); S.shake = Math.max(S.shake, 4); const n = area(z.x, z.y, z.r, (f) => { hurt(f, z.dmg, p); react(f, 'wind', z, 1.2); }); if (S.mode === 'playing') moment(n * 4, `불꽃 ${n}마리 적중`, z.x, z.y); }
@@ -952,8 +1094,8 @@
   }
   function endQuest() {
     const o = S.quest; S.quest = null; S.done++; S.questWait = 2; S.stats.quests++; const all = S.done >= need(); S.forest.lit = Math.min(S.forest.lamps, S.forest.lit + 5); S.forest.houses++; S.forest.fresh = 1.2; emit(['w']); ring(o.gx, o.gy, 150, .6, '#ffe08a', true); burst(o.gx, o.gy, '#ffd24d', 24, 260); beep('joint');
-    if (all) S.bonus++; else for (const p of S.players) if (!p.down) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * .3);
-    toast(all ? '모든 퀘스트 완료 · 희귀 카드 획득' : '퀘스트 완료 · 체력 회복'); moment(14, { carry: `${here().got} 운반 완료`, collect: `${here().things} ${MANY}개 수집 완료`, duck: '아기 오리 호위 완료', plates: '보물 상자 획득' }[o.type], o.gx, o.gy);
+    const gift = { 0: S.duo ? 'joint' : 'relic', 2: 'relic', 4: S.duo ? 'joint' : 'relic', 5: 'relic' }[S.leg]; if (all && gift) S.queue.push({ k: gift }); else for (const p of S.players) if (!p.down) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * .3);
+    toast(all ? '지역 퀘스트 모두 완료' : '퀘스트 완료 · 체력 회복'); moment(14, { carry: `${here().got} 운반 완료`, collect: `${here().things} ${MANY}개 수집 완료`, duck: '아기 오리 호위 완료', plates: '보물 상자 획득' }[o.type], o.gx, o.gy);
   }
   function updateQuest(dt) {
     const o = S.quest; if (!o) { if (S.done < need() && (S.questWait -= dt) <= 0) startQuest(MISSION[S.map][S.done]); return; }
@@ -991,10 +1133,10 @@
   }
 
   /* ───────── 둘 사이 빛줄 ───────── */
-  const ROPE = 250;
+  const ROPE = 250, ropeMax = () => (S.gauge >= 100 ? 330 : ROPE);
   function updateRope(dt) {
     const [a, b] = S.players, d = dist(a, b), was = S.near;
-    if (a.down || b.down) { S.near = false; S.ropeWait = .6; } else if (S.near && d > ROPE) { S.near = false; S.ropeWait = 1; const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; burst(x, y, '#fff3b8', 16, 170); note(x, y - 16, '빛줄 끊김', .9); beep('hit'); }
+    if (a.down || b.down) { S.near = false; S.ropeWait = .6; } else if (S.near && d > ropeMax()) { S.near = false; S.ropeWait = 1; const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; burst(x, y, '#fff3b8', 16, 170); note(x, y - 16, '빛줄 끊김', .9); beep('hit'); }
     else if (!S.near) { S.ropeWait = Math.max(0, (S.ropeWait || 0) - dt); if (!S.ropeWait && d < ROPE * .8) { S.near = true; if (!was) { ring(a.x, a.y, 40, .3, '#fff3b8'); ring(b.x, b.y, 40, .3, '#fff3b8'); } } }
     if (!S.near) return;
     S.stats.together += dt; S.gauge = Math.min(100, S.gauge + dt * .6 * S.bond);
@@ -1002,7 +1144,7 @@
     for (const f of targets()) {
       const u = clamp(((f.x - a.x) * vx + (f.y - a.y) * vy) / q, 0, 1), px = a.x + vx * u, py = a.y + vy * u; f.zap = Math.max(0, (f.zap || 0) - dt);
       if (Math.hypot(f.x - px, f.y - py) > f.r + 9) continue; n++; if (f.zap > 0) continue;
-      f.zap = .28; S.stats.rope += 1; burst(f.x, f.y, '#fff3b8', 5, 90); hurt(f, 8 + S.level * 1.8, Math.random() < .5 ? a : b, { x: px, y: py }); if (S.mode !== 'playing') return;
+      f.zap = .28; S.stats.rope += 1; burst(f.x, f.y, '#fff3b8', 5, 90); hurt(f, (8 + S.level * 1.8) * (a.own.bond >= 2 || b.own.bond >= 2 ? 3 : 1), Math.random() < .5 ? a : b, { x: px, y: py }); if (S.mode !== 'playing') return;
     }
     if (n >= 4) moment(n * 4, `빛줄 ${n}마리 적중`, (a.x + b.x) / 2, (a.y + b.y) / 2);
   }
@@ -1019,43 +1161,22 @@
     try { c.getContext('2d').drawImage(src, x * k, y * k, w * k, h * k, 0, 0, 960, 640); S.shot = { ...m, image: c }; } catch (_) { /* 사진 없이 진행 */ }
   }
 
-  /* ───────── 합동기 ───────── */
-  function castJoint() {
-    const [a, b] = S.players, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
-    S.gauge = 0; S.stats.joints++; beep('joint'); let count = 0;
-    let power = 80 + S.level * 16; const kinds = [a.b.id, b.b.id];
-    for (const k of kinds) if (k === 'husky') power *= 1.45;
-    for (let k = 0; k < 3; k++) ring(x, y, 430 - k * 90, .7 + k * .14, k % 2 ? b.b.glow : a.b.glow, true);
-    for (const f of targets()) {
-      const d = dist(f, { x, y }); if (d > 430) continue;
-      if (kinds.includes('poodle')) f.stun = f === S.boss ? 1 : 2;
-      count++; hurt(f, power, null); react(f, kinds.includes('husky') ? 'ice' : kinds.includes('pome') ? 'wind' : 'fire', { x, y }, 1.6);
-      if (S.mode !== 'playing') return;
-    }
-    for (const p of S.players) {
-      p.safe = Math.max(p.safe, 1);
-      for (const k of kinds) if (k === 'malti') p.hp = Math.min(p.maxHp, p.hp + p.maxHp * .22);
-      burst(p.x, p.y, p.b.light, 16, 220);
-    }
-    if (kinds.includes('pome')) for (const g of S.gems) g.pull = true;
-    freeze(.1, 11); moment(count * 4 + 6, `${jointName(a.b, b.b)} ${count}마리 적중`, x, y);
-    note(x, y - 50, jointName(a.b, b.b), 1.6);
-  }
-
   /* ───────── 피해 · 쓰러짐 · 부활 ───────── */
   function strike(p, amount) {
     if (p.down) return; if (p.roll > 0) { if (!(p.sharp > 0)) perfect(p); return; } if (p.safe > 0) return;
-    if (p.shield > 0) { const a = Math.min(p.shield, amount); p.shield -= a; amount -= a; burst(p.x, p.y, '#d9fbff', 5, 90); if (p.shield <= 0) endShield(p); if (amount <= 0 || S.mode !== 'playing') { p.safe = Math.max(p.safe, .45); return; } }
+    if (p.shield > 0) { const a = Math.min(p.shield, amount); if (p.shieldRe) { ring(p.x, p.y, 150, .3, '#a8f0fb', true); area(p.x, p.y, 150, (f) => { hurt(f, pow(34, 8), p); react(f, 'wind', p, 1.2); }); if (S.mode !== 'playing') return; } p.shield -= a; amount -= a; burst(p.x, p.y, '#d9fbff', 5, 90); if (p.shield <= 0) endShield(p); if (amount <= 0 || S.mode !== 'playing') { p.safe = Math.max(p.safe, .45); return; } }
     p.hp -= amount * (1 - p.armor); p.safe = .6; p.flash = .16; S.shake = Math.max(S.shake, 4); burst(p.x, p.y, '#ffd4a1', 5, 80); beep('hit');
+    if (p.own.guard >= 2) { ring(p.x, p.y, 130, .3, '#ffe08a', true); area(p.x, p.y, 130, (f) => { hurt(f, pow(14, 4), p); react(f, 'wind', p, 1.4); }); if (S.mode !== 'playing') return; }
     if (p.hp > 0) return;
+    if (p.rel.includes('phoenix')) { p.rel = p.rel.filter((x) => x !== 'phoenix'); p.hp = p.maxHp * .6; p.safe = 3; ring(p.x, p.y, 200, .6, '#ff9a4d', true); burst(p.x, p.y, '#ffb03d', 24, 260); note(p.x, p.y - 40, '불사조 부활', 1.6); beep('joint'); return; }
     p.hp = 0; p.down = true; p.revive = 0; p.downs++; beep('down');
     if (!alive().length) finish(false); else toast(S.revives > 0 ? `${nameOf(p.i)} 전투 불능 · 근처 대기 시 부활` : `${nameOf(p.i)} 전투 불능 · 남은 부활 없음`);
   }
   function updateRevive(dt) {
     for (const p of S.players) {
       if (!p.down) continue; if (S.revives <= 0) { p.revive = 0; continue; }
-      const mate = S.players.find((q) => !q.down && dist(p, q) < 74);
-      p.revive = clamp(p.revive + (mate ? dt * S.reviveBoost / 2.6 : -dt / 4), 0, 1);
+      const mate = S.players.find((q) => !q.down && (dist(p, q) < 74 || p.aid > 0));
+      if (p.aid > 0 && S.players.some((q) => !q.down)) { p.aid = 0; p.revive = 1; } p.revive = clamp(p.revive + (mate ? dt * S.reviveBoost / 2.6 : -dt / 4), 0, 1);
       if (p.revive >= 1 && mate) {
         if (S.revives < 50) S.revives--;
         p.down = false; p.hp = p.maxHp * Math.min(.9, .3 + .15 * S.reviveBoost); p.safe = 2.2; mate.safe = Math.max(mate.safe, 1); mate.saves++; beep('up');
@@ -1068,40 +1189,35 @@
   }
 
   /* ───────── 성장 합의 ───────── */
-  function gainXp(n) { S.xp += n; while (S.xp >= S.nextXp) { S.xp -= S.nextXp; S.level++; S.nextXp = Math.ceil(S.nextXp * 1.24 + 3); S.pending++; } }
+  function gainXp(n) { S.xp += n; while (S.xp >= S.nextXp) { S.xp -= S.nextXp; S.level++; S.nextXp = Math.ceil(S.nextXp * 1.24 + 3); levelGain(); } }
   function cardClock() {
-    if (S.mode !== 'levelup' || !S.online) return; const left = Math.max(0, Math.ceil((S.cardEnd - performance.now()) / 1000)), b = $('levelBadge'), t = `${S.rare ? '퀘스트 보상' : `레벨 ${S.served}`} · ${left}초`; if (b.textContent !== t) b.textContent = t;
-    if (left <= 0 && !isGuest()) for (let i = 0; i < S.players.length; i++) if (S.votes[i] === null) vote(i, S.cursors[i] % cardCount(), true);
+    if (S.mode !== 'levelup' || !S.online) return; const left = Math.max(0, Math.ceil((S.cardEnd - performance.now()) / 1000)), b = $('levelBadge'), t = `${S.offer.badge} · ${left}초`; if (b.textContent !== t) b.textContent = t;
+    if (left <= 0 && !isGuest()) for (let i = 0; i < S.players.length; i++) if (S.votes[i] === null) vote(i, S.cursors[i] % cardCount(i), true);
   }
-  const cardCount = () => (S.fork ? 2 : 3);
+  const cardCount = (i) => S.offer.sets[i].length;
   function openLevel() {
-    S.rare = S.bonus > 0; if (S.rare) S.bonus--; else S.pending--;
-    S.round++; if (!S.rare) S.served = S.level - S.pending; S.fork = S.rare ? 0 : FORK[S.served] || 0; S.mode = 'levelup'; S.lock = performance.now() + (TEST ? 0 : 450); beep('level');
-    const pool = S.rare ? rares : upgrades.filter((u) => S.duo || !u.duo), cards = [];
-    while (cards.length < 3) { const u = pick(pool); if (!cards.includes(u)) cards.push(u); }
-    S.cards = cards; S.votes = [null, null]; S.cursors = [0, S.duo && !S.fork ? 2 : 0];
-    renderLevel();
+    const { k, lv } = S.queue.shift(), [x, y, same] = offers(k); if (!x.length) { if (S.queue.length) openLevel(); return; }
+    S.round++; S.offer = { k, same, sets: [x, y], badge: k === 'relic' || k === 'joint' ? '지역 퀘스트 보상' : k === 'learn' ? '첫 합동기' : `레벨 ${lv || S.level}` }; S.mode = 'levelup'; S.lock = performance.now() + (TEST ? 0 : 450); beep('level');
+    S.votes = [null, null]; S.cursors = [0, same && S.duo ? x.length - 1 : 0]; renderLevel();
   }
   function renderLevel() {
-    const who = S.players.map((_, i) => i), mine = S.online ? [ME()] : who;
-    const list = S.fork ? mine.flatMap((i) => SK[S.players[i].b.id][S.fork].ups.map(([name, text], k) => ({ name, text, k, who: [i], label: `${mine.length > 1 ? `${nameOf(i)} · ` : ''}${SK[S.players[i].b.id][S.fork].name}` }))) : S.cards.map((u, k) => ({ ...u, k, who }));
-    $('levelBadge').textContent = S.rare ? '퀘스트 보상' : `레벨 ${S.served}`; $('levelTitle').textContent = S.rare ? '희귀 카드 선택' : S.fork ? '스킬 강화 선택' : '카드 선택';
-    $('levelHelp').textContent = S.fork ? (S.duo ? '각자 1개 선택 · 게임 종료까지 유지' : '1개 선택 · 게임 종료까지 유지') : S.duo ? '각자 1장 획득 · 같은 카드 선택 시 체력 회복' : '카드 1장 선택';
-    const holder = $('upgradeChoices'); holder.replaceChildren(); holder.classList.toggle('fork', !!S.fork); holder.classList.toggle('rare', S.rare);
+    const O = S.offer, who = S.players.map((_, i) => i), mine = S.online ? [ME()] : who, kind = O.k.startsWith('evo') ? 'evo' : O.k, solo = mine.length === 1;
+    const list = O.same ? O.sets[0].map((u, k) => ({ ...u, k, who })) : mine.flatMap((i) => O.sets[i].map((u, k) => ({ ...u, k, who: [i], label: solo ? u.label : `${nameOf(i)} · ${u.label}` })));
+    $('levelBadge').textContent = O.badge; $('levelTitle').textContent = TITLES[kind][0]; $('levelHelp').textContent = kind === 'stat' && S.duo ? '같은 카드를 고르면 둘 다 체력 회복' : TITLES[kind][1];
+    const holder = $('upgradeChoices'); holder.replaceChildren(); holder.className = `cards k-${kind}${list.length > 3 ? ' two' : ''}`; holder.style.setProperty('--n', O.sets[0].length);
     for (const u of list) {
-      const el = document.createElement('div'); el.className = 'card';
-      const label = document.createElement('span'); label.className = `card-label${S.fork ? ` p${u.who[0]}` : ''}`; label.textContent = u.label;
-      const h = document.createElement('strong'); h.textContent = u.name;
-      const d = document.createElement('p'); d.textContent = u.text;
-      const row = document.createElement('div'); row.className = 'card-votes';
+      const el = document.createElement('div'), add = (tag, cls, text, to = el) => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; to.append(e); return e; }; el.className = 'card'; el.dataset.ic = u.ic; el.append(document.createElement('em'));
+      add('span', `card-label${O.same ? '' : ` p${u.who[0]}`}`, u.label); add('strong', '', u.name); add('p', '', u.text);
+      if (u.sub) { const mineSub = u.sub[mine[0]]; if (solo) add('b', 'card-change', mineSub[0]); if (mineSub[1]) add('small', 'card-two', mineSub[1]); }
+      const row = add('div', 'card-votes', '');
       for (const i of u.who) {
-        const btn = document.createElement('button'); btn.type = 'button'; btn.className = `vote p${i}`; btn.textContent = !S.duo ? '선택' : S.online && i === ME() ? '선택' : nameOf(i); if (S.online && i !== ME()) btn.classList.add('mate');
-        btn.dataset.i = i; btn.dataset.k = u.k; btn.addEventListener('click', () => { S.cursors[i] = u.k; vote(i, u.k); }); row.append(btn);
+        const far = S.online && i !== ME(), btn = add('button', `vote p${i}${far ? ' mate' : ''}`, kind === 'learn' && !far && solo ? '확인' : !S.duo || (S.online && !far) ? '선택' : nameOf(i), row); btn.type = 'button';
+        btn.dataset.i = i; btn.dataset.k = u.k; btn.addEventListener('click', () => { S.cursors[i] = u.k; vote(i, u.k); });
       }
-      el.dataset.ic = S.fork ? S.players[u.who[0]].b.id + S.fork : u.id; el.append(document.createElement('em'), label, h, d, row); holder.append(el);
+      holder.append(el);
     }
     $('levelKeys').textContent = S.duo && !S.online ? `${nameOf(0)}: A D 이동, W 결정  /  ${nameOf(1)}: ← → 이동, ↑ 결정` : 'A D 또는 ← → 이동, W 또는 ↑ 결정';
-    S.cardEnd = performance.now() + 20000; paintVotes(); show('levelScreen');
+    S.cardEnd = performance.now() + 20000; paintVotes(); show('levelScreen'); $('levelScreen').scrollTop = 0;
   }
   function paintVotes() {
     for (const btn of $('upgradeChoices').querySelectorAll('.vote')) {
@@ -1110,9 +1226,9 @@
       btn.classList.toggle('done', S.votes[i] === k); btn.disabled = S.votes[i] !== null || far;
     }
   }
-  function moveCursor(i, d) { if (S.mode !== 'levelup' || S.votes[i] !== null) return; S.cursors[i] = (S.cursors[i] + d + cardCount()) % cardCount(); paintVotes(); }
+  function moveCursor(i, d) { if (S.mode !== 'levelup' || S.votes[i] !== null) return; S.cursors[i] = (S.cursors[i] + d + cardCount(i)) % cardCount(i); paintVotes(); }
   function vote(i, k, far) {
-    if (S.mode !== 'levelup' || (!far && performance.now() < S.lock) || i >= S.players.length || k >= cardCount() || S.votes[i] !== null) return;
+    if (S.mode !== 'levelup' || (!far && performance.now() < S.lock) || i >= S.players.length || k >= cardCount(i) || S.votes[i] !== null) return;
     S.votes[i] = k; beep('pick'); paintVotes();
     if (isGuest()) { send({ k: 'v', c: k, r: S.round }); return; }
     if (S.votes.slice(0, S.players.length).some((v) => v === null)) return;
@@ -1120,21 +1236,10 @@
   }
   function applyVotes() {
     if (S.mode !== 'closing') return;
-    const [a, b] = S.votes; if (!S.fork) S.stats.votes++;
-    if (S.fork) {
-      const got = S.players.map((p, i) => { p.up[S.fork] = S.votes[i]; return SK[p.b.id][S.fork].ups[S.votes[i]][0]; }); S.fork = 0;
-      toast(S.duo ? `${nameOf(0)} ${got[0]}, ${nameOf(1)} ${got[1]}` : `${got[0]} 획득`);
-    } else if (S.duo && a === b) {
-      const u = S.cards[a]; S.stats.agree++;
-      S.players.forEach((p, i) => { if (!u.duo || i === 0) u.apply(p); if (!p.down) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * .15); });
-      if (u.duo) u.apply();
-      toast(`선택 일치 · 모두 ${u.name} 획득`);
-    } else {
-      S.players.forEach((p, i) => S.cards[S.votes[i]].apply(p));
-      toast(S.duo ? `${nameOf(0)} ${S.cards[a].name}, ${nameOf(1)} ${S.cards[b].name}` : `${S.cards[a].name} 획득`);
-    }
-    if (S.rare) S.rare = false; else if (S.served === UNLOCK[2]) toast('새 스킬 해금'); else if (S.served === UNLOCK[3]) toast('필살기 해금');
-    if (S.pending > 0 || S.bonus > 0) { openLevel(); return; }
+    const O = S.offer, got = S.players.map((p, i) => { const u = O.sets[i][S.votes[i]]; gain(O.k, p, u.id); return u.name; }), match = S.duo && O.same && S.votes[0] === S.votes[1];
+    if (O.k === 'stat' && S.duo) { S.stats.votes++; if (match) { S.stats.agree++; for (const p of S.players) if (!p.down) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * .2); } }
+    if (O.k !== 'learn') { toast(!S.duo ? `${got[0]} 획득` : match ? `모두 ${got[0]} 획득` : `${nameOf(0)} ${got[0]}, ${nameOf(1)} ${got[1]}`); for (const p of S.players) { ring(p.x, p.y, 90, .6, '#ffe08a', true); burst(p.x, p.y, '#ffd24d', 16, 200); } }
+    if (S.queue.length) { openLevel(); return; }
     resume();
   }
   function resume() {
@@ -1164,6 +1269,7 @@
     for (const b of S.bits) { b.x += b.vx * dt; b.y += b.vy * dt; const fr = Math.pow(.08, dt); b.vx *= fr; b.vy *= fr; b.life -= dt; }
     for (const r of S.rings) { r.life -= dt; r.r = r.max * (1 - Math.pow(clamp(r.life / r.full, 0, 1), 2)); }
     for (const n of S.notes) { n.life -= dt; n.y -= dt * 22; }
+    for (const w of S.swings) w.life -= dt; S.swings = S.swings.filter((w) => w.life > 0); for (const p of S.players) { if (p.fl & 1 && p.moving > .3 && !p.down && Math.random() < dt * 22) puff(p, '#ffe27a'); if (p.fl & 2 && Math.random() < dt * 16) puff(p, '#ff9a3d'); }
     S.bits = S.bits.filter((b) => b.life > 0); S.rings = S.rings.filter((r) => r.life > 0); S.notes = S.notes.filter((n) => n.life > 0);
   }
   function update(dt) {
@@ -1182,8 +1288,7 @@
     }
     if (S.duo) {
       updateRope(dt); if (S.mode !== 'playing') return;
-      S.nearFor = S.near && S.gauge >= 100 ? S.nearFor + dt : 0;
-      if (S.nearFor > .35) { castJoint(); if (S.mode !== 'playing') return; }
+      updateJoint(dt); if (S.mode !== 'playing') return;
     }
     updateSkills(dt); if (S.mode !== 'playing') return;
     updateRevive(dt); updateEnv(dt); if (S.mode !== 'playing') return; updateQuest(dt); const was = S.leg; updateGate(dt); if (S.leg !== was) return; updateCamera(dt);
@@ -1197,12 +1302,13 @@
     const far = Math.min(900, Math.hypot(W, H) / 2 / S.cam.z + 30) * 1.5, real = dt, lag = S.slowmo > 0 ? .3 : 1; S.slowmo = Math.max(0, S.slowmo - dt); dt *= lag; // 딱 피하면 적만 느려짐
     for (const f of targets()) {
       if (f.dead) continue;
-      let p = nearestPlayer(f); if (!p) return; const lure = S.lures.find((l) => dist(l, f) < 430);
+      let p = nearestPlayer(f); if (!p) return; const lure = S.lures.find((l) => !l.on && !l.quiet && dist(l, f) < 430);
       f.hit = Math.max(0, f.hit - dt); f.stun = Math.max(0, f.stun - dt); f.slow = Math.max(0, (f.slow || 0) - dt); f.bite -= dt;
       f.x += f.kx * dt; f.y += f.ky * dt; const fr = Math.exp(-dt * (f.ice > 0 ? 1.3 : f.h > 0 ? 1.6 : 6)); f.kx *= fr; f.ky *= fr;
       const d = dist(p, f) || 1, ux = (p.x - f.x) / d, uy = (p.y - f.y) / d;
       if ((S.online ? d : Math.hypot(f.x - S.cam.x, f.y - S.cam.y)) > (S.online ? 980 : far) && f !== S.boss && !(f.kind === 'thief' && f.sp > 0)) Object.assign(f, edgePoint());
       if (suffer(f, dt) || f.stun > 0) continue; if (f.dead) continue;
+      if (f.mad > 0) { f.mad -= dt; let g = null, bd = 300; for (const o of S.foes) { if (o === f || o.dead) continue; const q = dist(o, f); if (q < bd) { bd = q; g = o; } } if (g) { const v = Math.min(bd, f.speed * 1.7 * dt); f.x += (g.x - f.x) / (bd || 1) * v; f.y += (g.y - f.y) / (bd || 1) * v; if (bd < f.r + g.r + 6 && f.bite <= 0) { f.bite = .35; burst(g.x, g.y, '#e08bff', 4, 120); hurt(g, pow(20, 6), f.by); } } if (S.mode !== 'playing') return; continue; }
       faceUp(f, dt); if (KINDS.indexOf(f.kind) > 3) { const done = special(f, p, d, ux, uy, dt); if (S.mode !== 'playing') return; if (done) { if (f.dead || f.kind === 'bomb') continue; if (d < f.r + p.r && f.bite <= 0) { f.bite = .7; strike(p, f.damage); if (S.mode !== 'playing') return; } continue; } }
       if (f.kind === 'boss') { if (bossTurn(f, p, d, ux, uy, dt)) return; }
       else {
@@ -1221,11 +1327,11 @@
     }
 
     for (const s of S.shots) {
-      const sd = s.foe ? dt * lag : dt; s.x += s.vx * sd; s.y += s.vy * sd; s.life -= sd;
+      const sd = s.foe ? dt * lag : dt; if (s.home) { let f = null, bd = 460; for (const o of targets()) { const q = dist(o, s); if (!o.dead && !s.hits.has(o) && q < bd) { bd = q; f = o; } } if (f) { const a = Math.atan2(f.y - s.y, f.x - s.x), k = 1 - Math.exp(-dt * 9); s.vx += (Math.cos(a) * 470 - s.vx) * k; s.vy += (Math.sin(a) * 470 - s.vy) * k; } } s.x += s.vx * sd; s.y += s.vy * sd; s.life -= sd;
       if (s.foe) { for (const p of S.players) if (!p.down && dist(p, s) < p.r + s.r) { s.life = 0; strike(p, s.damage); if (S.mode !== 'playing') return; break; } continue; }
       for (const f of targets()) {
         if (f.dead || s.hits.has(f) || dist(f, s) > f.r + s.r) continue;
-        s.hits.add(f); burst(s.x, s.y, s.p.b.light, 3, 60); hurt(f, s.damage, s.p, s.p); react(f, { husky: 'ice', poodle: 'fire', malti: 'bubble' }[s.id], { x: s.x - s.vx * .05, y: s.y - s.vy * .05 });
+        s.hits.add(f); burst(s.x, s.y, s.p.b.light, 3, 60); hurt(f, s.damage, s.p, s.p); react(f, { husky: 'ice', poodle: 'fire', malti: 'bubble' }[s.id] || ELEMENT[s.p.b.id], { x: s.x - s.vx * .05, y: s.y - s.vy * .05 });
         if (s.id === 'husky') { ring(s.x, s.y, 62, .25, '#e3f5ff'); for (const o of targets()) if (o !== f && dist(o, s) < 62 + o.r) { hurt(o, s.damage * .55, s.p, s); react(o, 'ice', s, .8); } }
         if (S.mode !== 'playing') return;
         if (s.pierce-- <= 0) { s.life = 0; break; }
@@ -1239,7 +1345,7 @@
     effects(dt);
     S.foes = S.foes.filter((f) => !f.dead); S.shots = S.shots.filter((s) => s.life > 0); S.gems = S.gems.filter((g) => !g.dead);
     if (S.gems.length > 260) S.gems.splice(0, S.gems.length - 260);
-    if (S.pending > 0 || S.bonus > 0) { openLevel(); return; }
+    if (S.queue.length) { openLevel(); if (S.mode !== 'playing') return; }
     updateHud();
   }
   function bossTurn(b, p, d, ux, uy, dt) {
@@ -1264,6 +1370,7 @@
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); useSkill(S.online ? ME() : i, s); }); b.addEventListener('contextmenu', (e) => e.preventDefault()); $(`pad${i}`).append(b); out[s] = b;
     } return out;
   });
+  const hintMove = () => S.moves[Math.floor(performance.now() / 3200) % S.moves.length] || 'cross';
   function updateHud() {
     S.players.forEach((p, i) => {
       $(`p${i}Fill`).style.transform = `scaleX(${clamp(p.hp / p.maxHp, 0, 1)})`;
@@ -1275,15 +1382,15 @@
     for (const i of [0, 1]) {
       const p = S.players[S.online ? ME() : i], on = !!p && (i === 0 || (S.duo && !S.online)); $(`pad${i}`).classList.toggle('hidden', !on); if (!on) continue;
       BTN[i].forEach((b, s) => {
-        const def = SK[p.b.id][s], open = S.level >= UNLOCK[s], ok = open && p.cd[s] <= 0 && !p.down, left = open ? Math.round(clamp(p.cd[s] / def.wait, 0, 1) * 50) * 2 : 100, text = !open ? `레벨 ${UNLOCK[s]}` : p.cd[s] > 0 ? `${Math.ceil(p.cd[s])}초` : '', key = p.b.id + def.short + ok + left + text;
-        if (b.seen === key) return; b.seen = key; b.dataset.ic = s ? p.b.id + s : 'roll'; b.classList.toggle('ready', ok); b.classList.toggle('locked', !open); b.style.setProperty('--left', `${left}%`); b.children[0].textContent = def.short; b.children[1].textContent = text;
+        const def = skillOf(p, s), open = S.level >= UNLOCK[s], ok = open && p.cd[s] <= 0 && !p.down, left = open ? Math.round(clamp(p.cd[s] / def.wait, 0, 1) * 50) * 2 : 100, text = !open ? `레벨 ${UNLOCK[s]}` : p.cd[s] > 0 ? `${Math.ceil(p.cd[s])}초` : '', key = p.b.id + def.short + ok + left + text;
+        if (b.seen === key) return; b.seen = key; b.dataset.ic = def.ic; b.classList.toggle('ready', ok); b.classList.toggle('locked', !open); b.style.setProperty('--left', `${left}%`); b.children[0].textContent = def.short; b.children[1].textContent = text;
       });
     }
     $('levelText').textContent = `레벨 ${S.level}`;
     $('xpFill').style.transform = `scaleX(${clamp(S.xp / S.nextXp, 0, 1)})`;
     if (S.duo) {
       $('jointFill').style.transform = `scaleX(${S.gauge / 100})`; $('jointBox').classList.toggle('ready', S.gauge >= 100);
-      $('jointText').textContent = S.gauge >= 100 ? '합동기 준비 완료 · 근접 시 발동' : S.near ? '빛줄 연결' : '빛줄 끊김 · 근접 시 연결';
+      const jt = S.gauge >= 100 ? JOINTS[hintMove()].how : S.near ? '빛줄 연결 · 합동기 충전 중' : '빛줄 끊김 · 가까이 가면 연결'; if ($('jointText').textContent !== jt) $('jointText').textContent = jt;
     }
     const t = questLine(); $('questBox').classList.toggle('hidden', !t); $('questBox').classList.toggle('open', !!S.gate); if (t) { if ($('questBox').textContent !== t) $('questBox').textContent = t; }
     if (S.boss) $('bossName').textContent = S.boss.name;
@@ -1361,6 +1468,11 @@
     R.ice = pool(new T3.ConeGeometry(1, 1, 5), new T3.MeshStandardMaterial({ color: '#bfeaff', emissive: '#2f7fa8', roughness: .15, flatShading: true, transparent: true, opacity: .85 }), 60, true);
     R.dome = pool(FINE, new T3.MeshStandardMaterial({ color: '#d8fbff', emissive: '#3f9fc0', transparent: true, opacity: .42, roughness: .1, depthWrite: false }), 6);
     R.bubble = pool(GEO.ball, new T3.MeshStandardMaterial({ color: '#d8fbff', emissive: '#3f9fc0', transparent: true, opacity: .58, roughness: .1, depthWrite: false }), 60);
+    { const g = new T3.RingGeometry(.4, 1, 30, 1, -Math.PI / 2 - 1.2, 2.4), a = g.attributes.position, c = []; for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), q = Math.atan2(y, x) + Math.PI / 2, inner = Math.hypot(x, y) < .7; if (inner) { const k = 1 - .58 * Math.cos(q / 1.2 * Math.PI / 2); a.setXY(i, Math.cos(q - Math.PI / 2) * k, Math.sin(q - Math.PI / 2) * k); } c.push(...(inner ? [.18, .12, .05] : [1, 1, 1])); } g.setAttribute('color', new T3.Float32BufferAttribute(c, 3)); g.rotateX(-Math.PI / 2);
+      R.slash = pool(g, new T3.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: T3.AdditiveBlending, side: T3.DoubleSide }), 60); }
+    R.blade = pool(fuse([[GEO.box, '#eaf6ff', [0, 0, 20], [4.4, 1.8, 36]], [GEO.cone, '#eaf6ff', [0, 0, 43], [2.6, 11, 1.1], [Math.PI / 2, 0, 0]], [GEO.box, '#ffffff', [0, 1.1, 22], [1.4, .6, 32]], [GEO.box, '#ffc15a', [0, 0, 1], [13, 3, 3.4]], [GEO.tube, '#6b3f2a', [0, 0, -5], [1.7, 10, 1.7], [Math.PI / 2, 0, 0]]]), m, 2, true);
+    R.glove = pool(fuse([ball('#ffffff', [0, 0, 3], [7, 6.4, 7.6]), ball('#ffffff', [4.8, 1, 0], [3, 3, 4]), [GEO.tube, '#fff3dc', [0, 0, -5.4], [5.4, 4.4, 5.4], [Math.PI / 2, 0, 0]]]), m, 4, true);
+    R.bolt = pool(new T3.CylinderGeometry(1, 1, 1, 6), new T3.MeshBasicMaterial({ transparent: true, opacity: .9, depthWrite: false }), 60);
     R.beam = [[3.2, '#fffbe0', .95], [9, '#ffe27a', .34]].map(([w, color, opacity]) => { const o = new T3.Mesh(GEO.tube, new T3.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })); o.userData.w = w; o.visible = false; R.scene.add(o); return o; });
     R.hemi = R.scene.children.find((o) => o.isHemisphereLight);
     R.gem = pool(GEO.gem, new T3.MeshStandardMaterial({ roughness: .25, emissive: '#1f4a5a', flatShading: true }), 280);
@@ -1593,20 +1705,47 @@
   }
   const NIGHT = .72, dusk = () => Math.max(here().dark || 0, NIGHT); // 모든 지역이 등불 켜진 밤
   function drawZones(t) {
-    for (const k of ['swirl', 'flame', 'snow', 'ice', 'dome']) R[k].count = 0;
+    for (const k of ['swirl', 'flame', 'snow', 'ice', 'dome', 'slash', 'blade', 'glove', 'bolt']) R[k].count = 0; drawArms(t);
     if (isMap('snow') && S.players.length) for (let i = 0; i < 7; i++) { const h = 30 + Math.sin(t * 11 + i * 2) * 8, a = i * 2.4; put(R.flame, FIRE.x + Math.cos(a) * i, h / 2 + 4, FIRE.y + Math.sin(a) * i, 8, h, 8, i, COL.set(i % 2 ? '#ff7a2e' : '#ffcf5c')); }
     for (const p of S.players) if (p.shield > 0 && !p.down) { const w = 40 + Math.sin(t * 6) * 1.5; put(R.dome, p.x, 24, p.y, w, w, w); }
     for (const z of S.zones) {
       const k = clamp(z.life * 3, .05, 1), sn = Math.sin(z.a), cs = Math.cos(z.a);
       if (z.type === 'whirl') for (let i = 0; i < 9; i++) { const r = (12 + i * 9) * k * z.r / 185; put(R.swirl, z.x + Math.sin(t * 8 + i * .7) * 6, 6 + i * 13, z.y + Math.cos(t * 8 + i * .7) * 6, r, 42, r, t * 9 + i, COL.set(i % 2 ? '#ffffff' : '#cdeebd'), .1); if (i < 8) put(R.bit, z.x + Math.cos(t * 9 + i * 2) * r * 1.1, 10 + i * 12, z.y + Math.sin(t * 9 + i * 2) * r * 1.1, 4, 4, 4, 0, COL.set(i % 2 ? '#7db065' : '#d9c08a')); }
-      else if (z.type === 'typhoon') for (let i = 0; i < 11; i++) { const r = (70 + i * 22) * k; put(R.swirl, z.x, 5 + i * 9, z.y, r, 34, r, t * 6 + i, COL.set(i % 2 ? '#ffffff' : '#bfe3c0'), .04); const q = t * (7 - i * .3) + i * 2.1; put(R.bit, z.x + Math.cos(q) * r, 12 + i * 9, z.y + Math.sin(q) * r, 7, 7, 7, 0, COL.set(i % 3 ? '#7db065' : '#fff6df')); }
+      else if (z.type === 'typhoon' || z.type === 'storm') for (let i = 0; i < 11; i++) { const r = (70 + i * 22) * k; put(R.swirl, z.x, 5 + i * 9, z.y, r, 34, r, t * 6 + i, COL.set(z.type === 'storm' ? (i % 2 ? '#8fa8ff' : '#5a5f9a') : i % 2 ? '#ffffff' : '#bfe3c0'), .04); const q = t * (7 - i * .3) + i * 2.1; put(R.bit, z.x + Math.cos(q) * r, 12 + i * 9, z.y + Math.sin(q) * r, 7, 7, 7, 0, COL.set(i % 3 ? '#7db065' : '#fff6df')); }
       else if (z.type === 'fire') { const n = Math.round(z.r / 17); for (let i = 0; i < n; i++) { const u = (i + .5) / n * z.r, w = Math.sin(t * 13 + i * 2.3), h = (26 + w * 9 + (i % 3) * 6) * k, o = (hash(i, 3) - .5) * 20; put(R.flame, z.x + sn * u + cs * o, h / 2, z.y + cs * u - sn * o, 10, h, 10, i, COL.set(i % 2 ? '#ff7a2e' : '#ffb03d')); put(R.flame, z.x + sn * u + cs * o, h * .3, z.y + cs * u - sn * o + 2, 5, h * .6, 5, i, COL.set('#ffe58a')); } }
       else if (z.type === 'wall') { const n = Math.round(z.r / 14); for (let i = 0; i <= n; i++) { const u = (i / n - .5) * 2 * z.r, h = (52 + hash(i, 5) * 30) * k; put(R.ice, z.x + cs * u, h / 2 - 2, z.y - sn * u, 14, h, 14, i * 1.7, COL.set(i % 2 ? '#ffffff' : '#c9efff')); } }
       else if (z.type === 'spark') { const u = 1 - clamp(z.life / 1.25, 0, 1); put(R.swirl, z.x, 3, z.y, z.r, 26, z.r, 0, COL.set('#ffe08a')); put(R.swirl, z.x, 3, z.y, z.r * u, 30, z.r * u, 0, COL.set('#ff8fb2')); for (let i = 0; i < 4; i++) put(R.bit, z.x, 420 * (1 - u) + 10 + i * 12, z.y, 7 - i * 1.4, 9 - i * 1.4, 7 - i * 1.4, 0, COL.set(i ? '#ffb347' : '#fff3c4')); }
+      else if (z.type === 'hole') { put(R.shot, z.x, 30, z.y, 34 * k, 34 * k, 34 * k, 0, COL.set('#120a24')); for (let i = 0; i < 12; i++) { const u = (i / 12 + t * .55) % 1, r = (1 - u) * z.r * .75 * k + 30; put(R.swirl, z.x, 6 + u * 24, z.y, r, 30, r, -t * 7 + i, COL.set(i % 2 ? '#c79bff' : '#6a4ad0'), .03); put(R.bit, z.x + Math.cos(-t * 5 + i) * r, 12 + u * 20, z.y + Math.sin(-t * 5 + i) * r, 4, 4, 4, 0, COL.set('#e9d6ff')); } }
+      else if (z.type === 'lawn') { put(R.swirl, z.x, 2, z.y, z.r, 20, z.r, 0, COL.set('#ffb3bd')); for (let i = 0; i < 22; i++) { const a = i * 2.4, r = Math.sqrt((i + .5) / 22) * z.r * .92 * k; put(R.flower, z.x + Math.cos(a) * r, 0, z.y + Math.sin(a) * r, 1.7, 1.7 + Math.sin(t * 3 + i) * .15, 1.7, i, COL.set(i % 2 ? '#ff9fc0' : '#fff0b0')); } }
+      else if (z.type === 'ember') for (let i = 0; i < 4; i++) { const h = (20 + Math.sin(t * 12 + i * 2 + z.x) * 7) * k; put(R.flame, z.x + Math.cos(i * 2.4) * 15, h / 2, z.y + Math.sin(i * 2.4) * 15, 9, h, 9, i, COL.set(i % 2 ? '#ff7a2e' : '#ffc14d')); }
+      else if (z.type === 'rime') for (let i = 0; i < 4; i++) { const h = (16 + hash(i, z.x | 0) * 18) * k; put(R.ice, z.x + Math.cos(i * 2.4) * 22, h / 2 - 2, z.y + Math.sin(i * 2.4) * 22, 9, h, 9, i); }
+      else if (z.type === 'orbit') for (let i = 0; i < 20; i++) { const a = i / 20 * TAU + t * 4.5, h = (30 + Math.sin(t * 14 + i * 2) * 9) * k; put(R.flame, z.x + Math.cos(a) * z.r, h / 2, z.y + Math.sin(a) * z.r, 12, h, 12, i, COL.set(i % 3 ? '#ff7a2e' : '#ffd257')); }
+      else if (z.type === 'volcano') { for (let i = 0; i < 3; i++) put(R.stone, z.x, i * 11 * k, z.y, (4.4 - i * 1.2) * k, 3 * k, (4.8 - i * 1.3) * k, i * 2, COL.set(i < 2 ? '#8a5a4a' : '#ff8a3d')); for (let i = 0; i < 9; i++) { const u = (t * 1.6 + i / 9) % 1, a = i * 2.4; put(R.shot, z.x + Math.cos(a) * u * 70, 40 + Math.sin(u * Math.PI) * 90, z.y + Math.sin(a) * u * 70, 8 * k, 8 * k, 8 * k, 0, COL.set(i % 2 ? '#ff7a2e' : '#ffc14d')); } }
+      else if (z.type === 'bigbone') { const u = clamp(z.life, 0, 1); put(R.swirl, z.x, 3, z.y, z.r, 26, z.r, 0, COL.set('#ffb469')); put(R.swirl, z.x, 3, z.y, z.r * (1 - u) + 1, 30, z.r * (1 - u) + 1, 0, COL.set('#ff7a5c')); put(R.bone, z.x, 20 + u * u * 620, z.y, 7, 7, 7, t * 5, COL.setRGB(1.4, 1.05, .7), .4); }
+      else if (z.type === 'cage') { for (let i = 0; i < 18; i++) { const a = i / 18 * TAU, h = (60 + hash(i, 5) * 26) * k; put(R.ice, z.x + Math.cos(a) * z.r, h / 2 - 2, z.y + Math.sin(a) * z.r, 13, h, 13, i, COL.set(i % 2 ? '#ffffff' : '#c9efff')); } }
+      else if (z.type === 'roll') put(R.snow, z.x, z.r * .8, z.y, z.r, z.r, z.r, z.a, COL.set('#f4fbff'), t * 7);
+      else if (z.type === 'tower') { for (let i = 0; i < 6; i++) put(R.ice, z.x + Math.cos(i) * 13, 20, z.y + Math.sin(i) * 13, 11, 46 * k, 11, i); put(R.ice, z.x, 44, z.y, 15, 92 * k, 15, t, COL.set('#ffffff')); put(R.gem, z.x, 102 + Math.sin(t * 4) * 4, z.y, 9, 12, 9, t * 3, COL.set('#8fe3ff')); }
+      else if (z.type === 'ball') put(R.toy, z.x, 6 + Math.abs(Math.sin(t * 13)) * 24, z.y, 1.5, 1.5, 1.5, t * 9);
+      else if (z.type === 'guardian') { for (let i = 0; i < 3; i++) put(R.swirl, z.x, 6 + i * 22, z.y, z.r * (1 - i * .08) * k, 26, z.r * (1 - i * .08) * k, t * (i % 2 ? -2 : 2), COL.set(i % 2 ? '#fff3b8' : '#ffc15a')); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + t * 1.6; put(R.bit, z.x + Math.cos(a) * z.r, 18 + Math.sin(t * 5 + i) * 8, z.y + Math.sin(a) * z.r, 6, 6, 6, 0, COL.set('#fff3b8')); } }
       else if (z.type === 'dome') { const w = z.r * (1 + Math.sin(t * 5) * .015); put(R.dome, z.x, 0, z.y, w, w * .62, w); }
       else if (z.type === 'bones') for (let i = 0; i < 16; i++) { const u = (t * 2.4 + i / 16 * 3) % 1, c = Math.floor(t * 2.4 + i / 16 * 3), q = hash(i, c) * TAU, d = Math.sqrt(hash(c, i + 9)) * z.r * .8, x = z.x + Math.cos(q) * d, y = z.y + Math.sin(q) * d, h = 330 * (1 - u); put(R.bone, x, h + 8, y, 1.7, 1.7, 1.7, t * 9 + i, COL.setRGB(1.4, .85, .5), t * 7 + i); put(R.shot, x, h + 24, y, 6, 12, 6, 0, COL.set('#ff9a3d')); }
       else if (z.type === 'snow') for (let i = 0; i < 40; i++) { const back = i % 2, u = (Math.floor(i / 2) / 19 - .5) * 2 * z.r, r = (back ? 16 : 25) + hash(i, 4) * 15, d = back ? -34 - hash(i, 6) * 26 : (hash(i, 8) - .5) * 16; put(R.snow, z.x + cs * u + sn * d, r * .7 + Math.abs(Math.sin(t * 12 + i)) * 9, z.y - sn * u + cs * d, r * k, r * k, r * k, 0, COL.set(i % 3 ? '#ffffff' : '#dcefff')); }
     }
+  }
+  const GLOVES = { pome: '#ff8f5a', malti: '#7fd3f0', poodle: '#ff5f4a', husky: '#6fa8ff' };
+  function drawArms(t) { // 칼, 장갑, 베기 자국
+    for (const w of S.swings) {
+      const p = S.players[w.i], u = clamp(w.life / w.full, 0, 1), own = w.kind === 's' || w.kind === 'f', x = own && p ? p.x : w.x, y = own && p ? p.y : w.y, glow = p ? p.b.glow : '#ffffff';
+      if (w.kind === 'b') { for (let i = 0; i < 5; i++) { const h = 62, jx = (hash(i, w.x | 0) - .5) * 26, jy = (hash(i + 9, w.y | 0) - .5) * 14; put(R.bolt, x + jx, 24 + i * h, y + jy, 4.6 * u + .6, h * 1.08, 4.6 * u + .6, 0, COL.set(i % 2 ? '#ffffff' : '#a9c8ff'), (hash(i, 4) - .5) * .5); } continue; }
+      if (w.kind === 'f') { const d = w.reach * (.45 + (1 - u) * .45); put(R.slash, x + Math.sin(w.a) * d * .45, 20, y + Math.cos(w.a) * d * .45, w.reach * (w.n === 2 ? .8 : .5), 1, w.reach * (w.n === 2 ? .8 : .5), w.a, COL.set(glow).multiplyScalar(u * (w.n === 2 ? 1.5 : .9))); if (w.n === 2) put(R.swirl, x + Math.sin(w.a) * d, 20, y + Math.cos(w.a) * d, 46 * (1.2 - u), 40, 46 * (1.2 - u), 0, COL.set('#fff3b8').multiplyScalar(u)); continue; }
+      const dir = w.n % 2 ? -1 : 1, s = w.reach * (w.kind === 'x' ? 1 : .96), a = w.a + dir * (u - .5) * (w.n === 2 && w.kind === 's' ? 5 : 1.5), c = COL.set(w.kind === 'x' ? '#ffe79a' : glow).multiplyScalar(u * (w.kind === 'x' ? .32 : .8));
+      put(R.slash, x, 17, y, s, 1, s, a, c); if (w.n === 2) put(R.slash, x, 19, y, s, 1, s, a + Math.PI, c); put(R.slash, x, 21, y, s * .86, 1, s * .86, a - dir * .3, COL.setRGB(u * .3, u * .3, u * .3));
+    }
+    S.players.forEach((p, i) => {
+      if (!armed(p) || p.down || p.spin > 0 && p.spin < 1 || p.roll > 0) return; const w = [...S.swings].reverse().find((q) => q.i === i && (q.kind === 's' || q.kind === 'f')), u = w ? 1 - w.life / w.full : 1, yaw = w ? w.a : p.yaw || 0, bob = Math.sin(t * 5 + i) * 1.5;
+      if (p.wp === 'sword') { const a = w ? w.a + (w.n % 2 ? 1 : -1) * (u - .5) * (w.n === 2 ? 5.6 : 2.6) : yaw + .95, d = w ? 20 : 17; put(R.blade, p.x + Math.sin(a) * d, 19 + bob, p.y + Math.cos(a) * d, 1.35, 1.35, 1.35, a, COL.set('#ffffff').lerp(new T3.Color(p.b.glow), .25)); return; }
+      for (const s of [-1, 1]) { const hit = w && (w.n === 2 || (w.n % 2 ? 1 : -1) === s) ? Math.sin(u * Math.PI) * w.reach * .55 : 0, f = 23 + hit; put(R.glove, p.x + Math.sin(yaw) * f + Math.cos(yaw) * s * 15, 17 + bob * s + (w && w.n === 2 ? u * 16 : 0), p.y + Math.cos(yaw) * f - Math.sin(yaw) * s * 15, s * 1.25, 1.25, 1.25, yaw, COL.set(GLOVES[p.b.id])); }
+    });
   }
   function daylight() {
     const k = dusk(); if (Math.abs(k - (R.k ?? -1)) < .004) return; R.k = k; const mix = (a, b) => new T3.Color(a).lerp(new T3.Color(b), k);
@@ -1638,7 +1777,7 @@
       if (!f.born) f.born = now; const p = nearestPlayer(f), up = f.h || 0, held = f.ice > 0 || f.bub > 0 || up > 0 || f.stun > 0, z = clamp((now - f.born) / 320, .02, 1) * (f.elite ? 1.7 : 1.18);
       const hop = held ? 0 : Math.abs(Math.sin(t * (f.kind === 'runner' ? 11 : 6) + f.phase)) * (f.kind === 'bramble' ? 2 : 5), hit = f.hit > 0 ? f.hit / .12 : 0, flat = f.land > 0 ? .55 : 1 - hit * .28, lift = f.bub > 0 ? 16 + Math.sin(t * 7 + f.phase) * 3 : 0;
       const yaw = f.kind === 'crab' && !up ? f.face || 0 : up > 0 ? now / 60 + f.phase : f.ice > 0 ? now / 130 + f.phase : p ? Math.atan2(p.x - f.x, p.y - f.y) + (f.kind === 'thief' && f.sp > 0 ? Math.PI : 0) : 0;
-      const tint = hit ? COL.setRGB(2.3, 2.1, 1.8) : f.ice > 0 ? COL.setRGB(.75, 1.5, 2.3) : f.burn > 0 ? COL.setRGB(.42 + Math.sin(now / 60) * .12, .27, .22) : f.stun > 0 ? COL.setRGB(.7, .85, 1.2) : f.kind === 'bomb' && f.sp > 0 && Math.sin(now / 45) > 0 ? COL.setRGB(2.4, .6, .4) : f.kind === 'twin' && f.sp > 0 ? COL.setRGB(.7, 1, 1.9) : f.elite ? COL.setRGB(1.5, .95, .62) : COL.setRGB(1, 1, 1);
+      const tint = hit ? COL.setRGB(2.3, 2.1, 1.8) : f.ice > 0 ? COL.setRGB(.75, 1.5, 2.3) : f.burn > 0 ? COL.setRGB(.42 + Math.sin(now / 60) * .12, .27, .22) : f.stun > 0 ? COL.setRGB(.7, .85, 1.2) : f.kind === 'bomb' && f.sp > 0 && Math.sin(now / 45) > 0 ? COL.setRGB(2.4, .6, .4) : f.kind === 'twin' && f.sp > 0 ? COL.setRGB(.7, 1, 1.9) : f.mad > 0 ? COL.setRGB(1.5, .7, 2.1) : f.elite ? COL.setRGB(1.5, .95, .62) : COL.setRGB(1, 1, 1);
       put(R.foe[f.kind], f.x, hop + up + lift - (inWater(f) ? f.r * .7 : 0), f.y, z / Math.sqrt(flat), z * flat, z / Math.sqrt(flat), yaw, tint, up > 0 ? now / 110 : 0);
       if (f.kind === 'thief' && f.sp > 0) put(R.gem, f.x, f.r * 2 + 16, f.y, 6, 9, 6, now / 200, COL.set('#ffd166'));
       if (f.bub > 0) put(R.bubble, f.x, f.r * 1.15 + lift, f.y, f.r * 1.75, f.r * 1.75, f.r * 1.75);
@@ -1660,13 +1799,16 @@
     }
     const tied = S.duo && S.near && !menu; for (const o of R.beam) o.visible = tied;
     if (tied) {
-      const [p, q] = S.players, full = S.gauge >= 100, d = dist(p, q) || 1, tight = clamp((d - 170) / (ROPE - 170), 0, 1), n = 9;
+      const [p, q] = S.players, full = S.gauge >= 100, d = dist(p, q) || 1, tight = clamp((d - 170) / (ropeMax() - 170), 0, 1), n = 9;
       for (const o of R.beam) { o.position.set((p.x + q.x) / 2, 15, (p.y + q.y) / 2); o.quaternion.setFromUnitVectors(v3(0, 1, 0), v3((q.x - p.x) / d, 0, (q.y - p.y) / d)); const w = o.userData.w * (1 + Math.sin(t * 16) * .12) * (full ? 1.7 : 1 - tight * .55); o.scale.set(w, d, w); o.material.color.set(tight > .55 ? '#ff9c6b' : o.userData.w > 5 ? '#ffe27a' : '#fffbe0'); }
       for (let i = 0; i < n; i++) { const u = ((i + t * 1.6) % n) / n; put(R.link, p.x + (q.x - p.x) * u, 15 + Math.sin(u * 9 + t * 8) * 5, p.y + (q.y - p.y) * u, 3, 3, 3, 0, COL.set('#ffffff')); }
     }
+    const bigOf = (id) => { const p = S.players.find((q) => q.b.id === id); return p ? p.big || 1 : 1; };
     for (const s of S.shots) {
-      if (!s.foe && s.id === 'poodle') { put(R.bone, s.x, 15, s.y, 1, 1, 1, now / 55 + (s.uid % 7), COL.setRGB(1.5, .8, .45)); const v = Math.hypot(s.vx, s.vy); put(R.shot, s.x - s.vx / v * 8, 15, s.y - s.vy / v * 8, 5, 5, 5, 0, COL.set('#ff9a3d')); put(R.shot, s.x - s.vx / v * 15, 15, s.y - s.vy / v * 15, 3, 3, 3, 0, COL.set('#ffd257')); continue; }
-      const [c, x, y, z] = SHOT_LOOK[s.foe ? 'foe' : s.id]; put(R.shot, s.x, 15, s.y, x, y, z, 0, COL.set(c));
+      if (s.id === 'blade') { const a = Math.atan2(s.vx, s.vy); put(R.slash, s.x, 16, s.y, 48, 1, 48, a, COL.set('#bfe8ff').multiplyScalar(1.6)); put(R.slash, s.x - Math.sin(a) * 9, 16, s.y - Math.cos(a) * 9, 42, 1, 42, a, COL.set('#ffffff')); continue; }
+      const big = s.foe ? 1 : bigOf(s.id);
+      if (!s.foe && s.id === 'poodle') { put(R.bone, s.x, 15, s.y, big, big, big, now / 55 + (s.uid % 7), COL.setRGB(1.5, .8, .45)); const v = Math.hypot(s.vx, s.vy); put(R.shot, s.x - s.vx / v * 8, 15, s.y - s.vy / v * 8, 5, 5, 5, 0, COL.set('#ff9a3d')); put(R.shot, s.x - s.vx / v * 15, 15, s.y - s.vy / v * 15, 3, 3, 3, 0, COL.set('#ffd257')); continue; }
+      const [c, x, y, z] = SHOT_LOOK[s.foe ? 'foe' : s.id]; put(R.shot, s.x, 15, s.y, x * big, y * big, z * big, 0, COL.set(c));
       if (s.id === 'husky' && !s.foe) { const v = Math.hypot(s.vx, s.vy); put(R.shot, s.x - s.vx / v * 10, 14, s.y - s.vy / v * 10, 5.4, 5.4, 5.4, 0, COL.set('#cdeaff')); }
       if (s.id === 'malti' && !s.foe) put(R.shot, s.x - 2, 21, s.y + 2, 2, 2, 2, 0, COL.set('#ffffff'));
     }
@@ -1693,10 +1835,18 @@
       const k = p.hp / p.maxHp, q = spot(p.x, 0, p.y + 36); meter(q, 38 * z, 4 * z, k, k < .3 ? '#ef7f68' : S.duo ? PLAYER_COLORS[i] : '#ffbd59');
       if (S.online && i !== ME()) label(nameOf(i), spot(p.x, 74, p.y), 13, '#fff3dc');
     });
+    if (S.duo && S.gauge >= 100 && S.mode === 'playing' && S.players.every((p) => !p.down)) {
+      const [a, b] = S.players.map((p) => spot(p.x, 4, p.y)), m = hintMove(), u = performance.now() / 700 % 1, d = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
+      const chev = (x, y, ang, k) => { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.globalAlpha = k; ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 5; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(-5, -9); ctx.lineTo(5, 0); ctx.lineTo(-5, 9); ctx.stroke(); ctx.restore(); };
+      const row = (p, sx, sy) => { for (let i = 0; i < 3; i++) { const q = 30 + i * 15; chev(p.x + sx * q, p.y + sy * q, Math.atan2(sy, sx), .3 + .7 * Math.max(0, 1 - Math.abs(u * 3 - i))); } };
+      if (m === 'cross' && d > 70) { row(a, ux, uy); row(b, -ux, -uy); } else if (m === 'sling') { const s = d < 205 * z ? -1 : 1; row(a, ux * s, uy * s); row(b, -ux * s, -uy * s); }
+      else if (m === 'spin' || m === 'wrap') { const c = m === 'spin' ? a : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, r = m === 'spin' ? Math.max(60, d) : Math.max(70, d / 2); for (const o of m === 'spin' ? [b] : [a, b]) { const g = Math.atan2(o.y - c.y, o.x - c.x); for (let i = 1; i < 6; i++) { const q = g + i * .32 * (o === a && m === 'wrap' ? 1 : m === 'wrap' ? 1 : 1); chev(c.x + Math.cos(q) * r, c.y + Math.sin(q) * r, q + Math.PI / 2, .25 + .75 * Math.max(0, 1 - Math.abs(u * 5 - i))); } } }
+      ctx.globalAlpha = 1;
+    }
     for (const n of S.notes) { ctx.globalAlpha = clamp(n.life * 1.6, 0, 1); label(n.text, spot(n.x, 30, n.y), 17 + 5 * z, '#fff6d8'); } ctx.globalAlpha = 1;
     if (S.mode !== 'playing') return;
     if (S.gate) arrowTo(GATE, '#8fd8ff', '포털'); else if (S.done >= need() && !S.boss && !S.quest) arrowTo({ x: 0, y: 0 }, '#f09a82', '광장'); drawMini(); const o = S.quest; if (o) { const goal = o.type !== 'plates' && o.by >= 0; arrowTo(goal ? { x: o.gx, y: o.gy } : o, '#ff9fd0', '퀘스트'); if (o.type === 'plates') arrowTo({ x: o.gx, y: o.gy }, '#ff9fd0', '퀘스트'); } if (S.boss) arrowTo(S.boss, '#f09a82'); if (S.online) { const i = 1 - ME(); arrowTo(S.players[i], PLAYER_COLORS[i], nameOf(i)); }
-    if (S.warp > 0) { const a = clamp(S.warp / 1.1, 0, 1); ctx.fillStyle = `rgba(20,17,41,${a})`; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = a; label(here().name, { x: W / 2, y: H * .46 }, Math.min(64, W / 8), '#fff3dc'); label(`지역 ${S.leg + 1}/${TRIP.length} · ${here().text}`, { x: W / 2, y: H * .46 + 40 }, Math.min(17, W / 24), '#ffbd59'); ctx.globalAlpha = 1; }
+    if (S.warp > 0) { const a = clamp(S.warp / 1.1, 0, 1); ctx.fillStyle = `rgba(20,17,41,${a})`; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = $('guide').classList.contains('hidden') ? a : 0; label(here().name, { x: W / 2, y: H * .46 }, Math.min(64, W / 8), '#fff3dc'); label(`지역 ${S.leg + 1}/${TRIP.length} · ${here().text}`, { x: W / 2, y: H * .46 + 40 }, Math.min(17, W / 24), '#ffbd59'); ctx.globalAlpha = 1; }
     sticks.forEach((s, i) => { if (!s) return; const c = PLAYER_COLORS[S.online ? ME() : i]; ctx.globalAlpha = .6; ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s.ox, s.oy, 46, 0, TAU); ctx.stroke(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(s.ox + s.dx * 46, s.oy + s.dy * 46, 22, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; });
   }
   function drawMini() { // 지나온 길만 보이는 작은 지도
@@ -1733,6 +1883,8 @@
     if (S.online && !isGuest() && S.mode === 'playing') send(snapshot()); if (S.want) render();
     if (!isGuest()) { save.go = !won && S.saved; if (won) save.trip = null; persist(); } save.far = Math.max(save.far || 0, S.leg);
     S.mode = 'ended'; $('bossHud').classList.add('hidden'); $('toast').classList.add('hidden'); beep(won ? 'win' : 'down');
+    const fast = (ms) => `${Math.floor(ms / 60)}분 ${(ms % 60).toFixed(1)}초`, slot2 = `${S.duo ? 'duo' : 'solo'}-${S.diff}`, old = (save.fast || {})[slot2]; S.record = won ? { time: fast(S.time), best: !old || S.time < old, old: old ? fast(old) : '' } : null;
+    if (won) { (S.stats.splits = S.stats.splits || [])[S.leg] = Math.round(S.time * 10) / 10; if (S.record.best) save.fast = { ...save.fast, [slot2]: Math.round(S.time * 10) / 10 }; persist(); }
     if (S.duo) {
       save.plays++; save.revives += S.players[0].saves + S.players[1].saves; save.joints += S.stats.joints;
       const got = (won ? 1 : 0) | (S.stats.quests >= 2 ? 2 : 0) | (won && S.diff === 'hard' ? 4 : 0); save.stamps = { ...save.stamps, [S.map]: (save.stamps[S.map] || 0) | got };
@@ -1743,8 +1895,23 @@
     if (S.duo) for (const r of save.log.slice(1, 4)) { const li = document.createElement('li'); li.textContent = `${r.d} · ${r.mp ? `${r.mp} ` : ''}${r.lv ? `${r.lv} ` : ''}${r.won ? '승리' : '패배'} ${clock(r.t)} · ${r.title}`; $('endLog').append(li); }
     $('endLogBox').classList.toggle('hidden', !$('endLog').children.length);
     $('endHead').textContent = won ? '원정 완료' : '게임 오버';
-    $('endCopy').textContent = won ? '7개 지역 돌파 · 결과 카드 저장 가능' : S.saved ? `저장 지점: ${here().name} · 재도전 가능` : S.stats.dodges ? 'TIP: 회복, 방어 카드로 생존력 확보' : 'TIP: 피격 직전 구르기 시 적 감속, 공격력 2배';
-    $('againButton').textContent = isGuest() ? '다시 하기 요청' : !won && S.saved ? '이어서 다시 하기' : '다시 하기'; render(); show('endScreen'); $('againButton').focus({ preventScroll: true });
+    $('endSplits').replaceChildren(...(won ? TRIP.map((id, i) => { const li = document.createElement('li'), a = S.stats.splits[i], b = i ? S.stats.splits[i - 1] : 0; li.append(MAPS[id].name, Object.assign(document.createElement('b'), { textContent: a && (b || !i) ? fast(a - b) : '-' })); return li; }) : []));
+    $('endCopy').textContent = won ? `클리어 시간 ${S.record.time}${S.record.best ? ' · 최고 기록' : ` · 최고 ${S.record.old}`}` : S.saved ? `저장 지점: ${here().name} · 재도전 가능` : S.stats.dodges ? 'TIP: 회복, 방어 카드로 생존력 확보' : 'TIP: 피격 직전 구르기 시 적 감속, 공격력 2배';
+    $('againButton').textContent = isGuest() ? '다시 하기 요청' : !won && S.saved ? '이어서 다시 하기' : '다시 하기'; render(); if (won) story(); else endShow();
+  }
+  function endShow() { show('endScreen'); $('againButton').focus({ preventScroll: true }); }
+  /* ───────── 엔딩 ───────── */
+  const STORY = ['한강의 꺼진 등불에서 시작된 둘의 여행', '명동의 골목과 경복궁의 문을 지나 북쪽으로', '평창의 눈길을 한 썰매로 내려와 바다로', '해운대의 파도와 제주의 바람 너머, 마지막 숲', '큰 나무에 돌아온 빛, 다시 밝아진 일곱 지역'], STORY_SOLO = { 0: '한강의 꺼진 등불에서 시작된 여행', 2: '평창의 눈길을 썰매로 내려와 바다로' };
+  function story() {
+    let at = -1; const pics = STORY.map((_, i) => { const im = new Image(); im.src = `story${i + 1}.webp`; return im; }), end = STORY.length;
+    const next = () => {
+      clearTimeout(story.timer); if (S.mode !== 'ended') return; at++; if (at > end) { stop(); return; }
+      const pic = $('storyPic'); pic.style.backgroundImage = `url(${pics[Math.min(at, end - 1)].src})`; pic.style.animation = 'none'; void pic.offsetWidth; pic.style.animation = '';
+      const p = $('storyText'), last = at === end; p.textContent = last ? (S.duo ? `${nameOf(0)}, ${nameOf(1)} · 2인 공동 원정 완료` : '원정 완료') : (!S.duo && STORY_SOLO[at]) || STORY[at]; p.style.animation = 'none'; void p.offsetWidth; p.style.animation = '';
+      $('storyTime').classList.toggle('hidden', !last); $('storySkip').textContent = last ? '결과 보기' : '건너뛰기'; if (last) { $('storyClock').textContent = S.record.time; $('storyBest').textContent = S.record.best ? '최고 기록 달성' : `최고 기록 ${S.record.old}`; beep('win'); } else story.timer = setTimeout(next, 3600);
+    };
+    const stop = () => { clearTimeout(story.timer); if (S.mode === 'ended') endShow(); };
+    $('storySkip').onclick = (e) => { e.stopPropagation(); stop(); }; $('storyScreen').onclick = next; show('storyScreen'); next();
   }
   function forestPhoto(w, h) { // 지금 숲을 마을 앞에서 한 장
     if (!R.gl) return null; const keep = { cam: { ...S.cam }, W, H, foes: S.foes, shots: S.shots, bits: S.bits, rings: S.rings, notes: S.notes, warp: S.warp, gems: S.gems, lures: S.lures, zones: S.zones, quest: S.quest, slowmo: S.slowmo, boss: S.boss, near: S.near }, pose = S.players.map((p) => ({ ...p }));
@@ -1764,7 +1931,7 @@
     const view = forestPhoto(1080, 780); if (view) g.drawImage(view, 0, 0); const shade = g.createLinearGradient(0, 0, 0, 170); shade.addColorStop(0, 'rgba(20,17,41,.75)'); shade.addColorStop(1, 'rgba(20,17,41,0)'); g.fillStyle = shade; g.fillRect(0, 0, w, 170);
     text(`2공원 · ${here().name} · ${S.D.name}`, 64, 84, 36, '#fff3dc', 800); right(new Date().toLocaleDateString('ko-KR'), w - 64, 84, 30, '#fff3dc', 600);
     text(duo ? teamTitle(won) : won ? `솔로 클리어` : '게임 오버', 64, 886, 68, '#fff3dc', 800, w - 128);
-    text(`${duo ? `${nameOf(0)} · ${nameOf(1)} / ` : ''}진행 시간 ${clock(S.time)}`, 64, 944, 34, '#ffbd59', 700, w - 128);
+    text(`${duo ? `${nameOf(0)} · ${nameOf(1)} / ` : ''}${won ? `클리어 시간 ${S.record.time}${S.record.best ? ' · 최고 기록' : ''}` : `진행 시간 ${clock(S.time)}`}`, 64, 944, 34, '#ffbd59', 700, w - 128);
     [['도착 지역', `${S.leg + 1}/${TRIP.length}`], ['퀘스트', `${s.quests}회`], ['처치', `${S.kills}`]].forEach(([k, v], i) => { const x = 64 + i * 330; text(v, x, 1040, 56, '#ffd685', 800); text(k, x, 1082, 28, '#bdb5dc', 600); });
     const top = 1130, m = S.shot; g.fillStyle = '#2b2653'; g.fillRect(64, top, w - 128, 480);
     if (m && m.image) { const iw = w - 128, ih = 480, k = iw / 960; g.drawImage(m.image, 0, (640 - ih / k) / 2, 960, ih / k, 64, top, iw, ih); const b = g.createLinearGradient(0, top + 270, 0, top + ih); b.addColorStop(0, 'rgba(20,17,41,0)'); b.addColorStop(1, 'rgba(20,17,41,.9)'); g.fillStyle = b; g.fillRect(64, top + 270, iw, ih - 270); }
@@ -1795,6 +1962,7 @@
   let awake = null;
   async function stayAwake() { try { if (S.mode !== 'menu' && navigator.wakeLock && (!awake || awake.released)) awake = await navigator.wakeLock.request('screen'); } catch (_) { /* 화면 꺼짐 방지가 없는 기기 */ } }
   function goHome(keep) {
+    clearTimeout(story.timer); $('guide').classList.add('hidden');
     if (S.online && N.role && keep !== true) leaveRoom();
     S.mode = 'menu'; Object.assign(S, { players: [], foes: [], shots: [], gems: [], bits: [], rings: [], notes: [], zones: [], lures: [], quest: null, boss: null, names: null, land: null, warp: 0 });
     $('bossHud').classList.add('hidden'); $('toast').classList.add('hidden'); drawMenu(); show('menuScreen'); render();
@@ -1831,5 +1999,5 @@
   if (!initWorld()) { $('roomNote').textContent = ''; document.body.classList.add('no3d'); }
   save.picks = save.picks.map((id) => buddyOf(id).id); if (save.picks[1] === save.picks[0] && save.plays === 0) save.picks[1] = 'malti';
   drawMenu(); show('menuScreen'); resize();
-  if (TEST) window.__game = { S, N, R, save, update, render, startRun, vote, applyVotes, finish, castJoint, spawnBoss, strike, useSkill, react, enterLeg, travel, makeLand, gapAt, stay, need, TRIP, GATE, questLine, hurt, moment, buddies, drawMenu, openLevel, keys, updateHud, snapshot, gem, applySnap, SK, DIFF, upgrades, startQuest, MAPS, spawnFoe, KINDS, cardClock };
+  if (TEST) window.__game = { S, N, R, save, update, render, startRun, vote, applyVotes, finish, castJoint, spawnBoss, strike, useSkill, react, enterLeg, travel, makeLand, gapAt, stay, need, TRIP, GATE, questLine, hurt, moment, buddies, drawMenu, openLevel, offers, gain, levelGain, WSK, stats, relics, JOINTS, skillOf, CASTW, keys, updateHud, snapshot, gem, applySnap, SK, DIFF, startQuest, MAPS, spawnFoe, KINDS, cardClock };
 })();
