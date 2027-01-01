@@ -199,6 +199,16 @@
 
   /* ───────── 소리 ───────── */
   let audio = null; const soundAt = {};
+  function soundOn() { // 휴대폰은 화면을 누른 순간에만 소리를 켤 수 있음
+    const Ctor = window.AudioContext || window.webkitAudioContext; if (!Ctor) return null;
+    if (!audio) {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) { /* 없는 기기 */ }
+      audio = new Ctor(); const g = audio.createGain(), c = audio.createDynamicsCompressor(); g.gain.value = 3.2; g.connect(c); c.connect(audio.destination); soundOn.to = g;
+    }
+    if (audio.state !== 'running') { const p = audio.resume(); if (p) p.catch(() => {}); }
+    return audio;
+  }
+  for (const k of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(k, () => { if (save.sound && (!TEST || window.__air) && (!audio || audio.state !== 'running')) try { soundOn(); } catch (_) { /* 소리는 없어도 진행 */ } }, { capture: true, passive: true });
   function beep(kind) {
     if (kind === 'joint' || kind === 'boss' || kind === 'down' || kind === 'up' || kind === 'gem' || kind === 'hit') emit(['s', kind]);
     if (!save.sound || TEST) return;
@@ -208,57 +218,79 @@
     if (now - (soundAt[kind] || 0) < 60) return;
     soundAt[kind] = now;
     try {
-      const Ctor = window.AudioContext || window.webkitAudioContext; if (!Ctor) return;
-      audio = audio || new Ctor(); if (audio.state === 'suspended') audio.resume();
+      if (!soundOn()) return;
       const [f, d, type, vol] = table[kind];
       const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
       o.type = type; o.frequency.setValueAtTime(f, t);
       o.frequency.exponentialRampToValueAtTime(f * (kind === 'down' || kind === 'boss' ? .5 : kind === 'hit' ? .8 : 1.5), t + d);
       g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
-      o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + d);
+      o.connect(g); g.connect(soundOn.to); o.start(t); o.stop(t + d);
     } catch (_) { /* 소리는 없어도 진행 */ }
   }
 
-  /* 지역별 배경 소리: 파일 없이 바로 만들어 냄. 노는 동안만 작게 들림 */
-  const AIR = { // [거르기 종류, 높이, 크기, 일렁이는 빠르기, 일렁이는 폭]
-    hangang: ['lowpass', 520, .020, .16, .35], myeong: ['bandpass', 420, .020, .5, .2], palace: ['bandpass', 300, .016, .09, .5], snow: ['bandpass', 780, .022, .12, .65],
-    busan: ['lowpass', 900, .034, .13, .85], jeju: ['bandpass', 560, .028, .19, .6], forest: ['lowpass', 300, .014, .08, .3]
+  /* 배경 음악: 저작권이 끝난 곡과 민요를 파일 없이 바로 연주. 표기는 음높이:박 (r은 쉼, *n은 반복) */
+  const TUNES = (() => {
+    const q = (s, d) => s.split(' ').map((n) => `${n}:${d}`).join(' '), rep = (s, n) => Array(n).fill(s).join(' ');
+    const trio = (s, n = 1) => rep(q(s, 1 / 3), n), waltz = (s) => s.split(' ').map((c) => { const [a, b] = { D: ['D3', 'F#3'], A: ['A2', 'E3'], G: ['G2', 'D3'], E: ['E3', 'G3'] }[c]; return `${a}:1 ${b}:1 ${b}:1`; }).join(' ');
+    const danube = (a, b, c, d, hi, lo, next) => `${a}:1 ${b}:1 ${c}:1 ${d}:2 ${hi}:1 ${hi}:1 r:1 ${lo}:1 ${lo}:1 r:1 ${next}:1`;
+    const turk = 'B4:.25 A4:.25 G#4:.25 A4:.25 C5:.5 r:.5 D5:.25 C5:.25 B4:.25 C5:.25 E5:.5 r:.5 F5:.25 E5:.25 D#5:.25 E5:.25 B5:.25 A5:.25 G#5:.25 A5:.25 B5:.25 A5:.25 G#5:.25 A5:.25', am = rep('A2:.5 C4:.5 C4:.5 C4:.5', 3);
+    const plum = (o) => `G${o}:.25 E${o}:.25 G${o}:.5 F#${o}:.5 D#${o}:.5 E${o}:.5 D${o}:.25 D${o}:.25 D${o}:.5 C#${o}:.25 C#${o}:.25 C#${o}:.5 C${o}:.25 C${o}:.25 C${o}:.5 B${o - 1}:.25 E${o}:.25 C${o}:.25 E${o}:.25 B${o - 1}:1`, vamp = 'E3:.5 B3:.5 E3:.5 B3:.5';
+    const dawn = (o) => `${q(`B${o} G#${o} F#${o} E${o} F#${o} G#${o} B${o} G#${o} F#${o} E${o}`, .5)} ${q(`F#${o} G#${o} F#${o} G#${o}`, .25)} ${q(`B${o} G#${o} B${o} C#${o + 1} G#${o} C#${o + 1} B${o} G#${o} F#${o}`, .5)} E${o}:1.5`;
+    const king = (a, b, c, d, e) => `${q(`${a} ${b} ${c} ${d} ${e} ${c}`, .5)} ${e}:1`;
+    const spring = 'G#5:.5 G#5:.5 G#5:.5 F#5:.25 E5:.25 B5:1.5 B5:.25 A5:.25', spring2 = 'B5:.5 A5:.25 G#5:.25 A5:.5 B5:.5 C#6:.5 B5:1 E5:.5';
+    return { // [빠르기, 소리 길이, 가락, 받침 ...]
+      menu: [58, 1.5, // 파헬벨, 캐논
+        `${q('F#5 E5 D5 C#5 B4 A4 B4 C#5', 2)} ${q('D5 C#5 B4 A4 G4 F#4 G4 E4', 2)} A5:.5 F#5:.25 G5:.25 A5:.5 F#5:.25 G5:.25 ${q('A5 A4 B4 C#5 D5 E5 F#5 G5', .25)} F#5:.5 D5:.25 E5:.25 F#5:.5 F#4:.25 G4:.25 ${q('A4 B4 A4 G4 A4 F#4 G4 A4', .25)} G4:.5 B4:.25 A4:.25 G4:.5 F#4:.25 E4:.25 ${q('F#4 E4 D4 E4 F#4 G4 A4 B4', .25)} G4:.5 B4:.25 A4:.25 B4:.5 C#5:.25 D5:.25 ${q('A4 B4 C#5 D5 E5 F#5 G5 A5', .25)}`,
+        rep(q('D3 A3 D4 F#3 A2 E3 A3 C#4 B2 F#3 B3 D4 F#2 C#3 F#3 A3 G2 D3 G3 B3 D3 F#3 A3 D4 G2 D3 G3 B3 A2 E3 A3 C#4', .5), 3)],
+      hangang: [92, .8, // 비발디, 사계 중 봄
+        `r:3.5 E5:.5 ${spring} ${spring} G#5:.5 A5:.25 B5:.25 A5:.5 G#5:.5 F#5:.5 D#5:.5 B4:.5 E5:.5 ${spring2} ${spring2} C#6:.5 B5:.5 A5:.5 G#5:.5 F#5:.5 F#5:.5 E5:1`,
+        `r:4 ${rep('E3:1 B3:1 G#3:1 B3:1', 2)} E3:1 A3:1 B2:1 B3:1 ${rep('E3:1 B3:1 A3:1 G#3:1', 2)} A2:1 E3:1 B2:1 E3:1`],
+      myeong: [112, .7, // 모차르트, 터키 행진곡
+        `${turk} C6:1 A5:.5 C6:.5 ${q('B5 A5 G5 A5 B5 A5 G5 A5 B5 A5 G5 F#5', .5)} E5:1 ${rep('E5:.5 F5:.5 G5:.5 G5:.5 A5:.25 G5:.25 F5:.25 E5:.25 D5:1', 2)} ${rep('C5:.5 D5:.5 E5:.5 E5:.5 F5:.25 E5:.25 D5:.25 C5:.25 B4:1', 2)} ${turk} C6:1 A5:.5 B5:.5 ${q('C6 B5 A5 G#5 A5 E5 F5 D5', .5)} C5:1 B4:1 A4:1`,
+        `r:1 ${am} ${q('A2 C4 A2 C4', .5)} ${q('E3 B3 E3 B3 E3 B3 E3 B3 B2 B3 B2 B3', .5)} E3:1 r:1 ${rep(q('C3 G3 E3 G3 G2 D3 B2 D3', .5), 2)} ${q('A2 E3 C3 E3 E3 G#3 E3 G#3 A2 E3 C3 E3', .5)} E3:1 r:1 ${am} ${q('F2 A3 F2 A3 E3 B3 E3 B3 A2 C4 D3 F3', .5)} E3:1 E2:1 A2:1`],
+      palace: [84, 1.7, // 아리랑
+        'D4:1.5 E4:.5 D4:.5 E4:.5 G4:1.5 A4:.5 G4:.5 A4:.5 B4:1 A4:.5 B4:.5 G4:.5 E4:.5 D4:1.5 E4:.5 D4:.5 E4:.5 G4:1.5 A4:.5 G4:.5 A4:.5 B4:.5 A4:.5 G4:.5 E4:.5 D4:.5 E4:.5 G4:1.5 A4:.5 G4:1 G4:3 D5:2 D5:1 D5:1 B4:1 A4:1 B4:1 A4:.5 B4:.5 G4:.5 E4:.5 D4:1.5 E4:.5 D4:.5 E4:.5 G4:1.5 A4:.5 G4:.5 A4:.5 B4:.5 A4:.5 G4:.5 E4:.5 D4:.5 E4:.5 G4:1.5 A4:.5 G4:1 G4:3',
+        rep('G2:1 D3:1 G3:1 G2:1 D3:1 G3:1 E3:1 B3:2 G2:1 D3:1 G3:1 G2:1 D3:1 G3:1 E3:1 B3:2 D3:1 A3:2 G2:1 D3:1 G3:1', 2)],
+      snow: [76, .8, // 차이콥스키, 사탕 요정의 춤
+        `r:3.5 ${plum(6)} r:4.5 ${plum(5)} r:1`, rep(`${vamp} ${vamp} ${vamp} ${q('G3 D4 F#3 A#3 A3 C4 E3 B3 B2 B3 E3 B3', .5)}`, 2)],
+      busan: [156, 1.1, // 요한 슈트라우스 2세, 아름답고 푸른 도나우
+        `r:2 D4:1 ${danube('D4', 'F#4', 'A4', 'A4', 'A5', 'F#5', 'D4')} ${danube('D4', 'F#4', 'A4', 'A4', 'A5', 'G5', 'C#4')} ${danube('C#4', 'E4', 'B4', 'B4', 'B5', 'G5', 'C#4')} ${danube('C#4', 'E4', 'B4', 'B4', 'B5', 'F#5', 'D4')} ${danube('D4', 'F#4', 'A4', 'D5', 'D6', 'A5', 'D4')} ${danube('D4', 'F#4', 'A4', 'D5', 'D6', 'B5', 'E4')} E4:1 G4:1 B4:1 B4:4 G#4:1 A4:1 F#5:4 D5:1 F#4:1 F#4:2 E4:1 B4:2 A4:1 D4:3`,
+        `r:3 ${waltz('D D D D D D A A A A A A A A A D D D D D D D G G G G G D D A A D')}`],
+      jeju: [66, 1.4, `${dawn(5)} ${dawn(4)}`, rep('E3:1.5 B3:1.5 E3:1.5 B3:1.5 C#3:1.5 G#3:1.5 E3:1.5 B2:1.5', 2)], // 그리그, 아침의 기분
+      forest: [54, 1.6, // 베토벤, 월광 소나타
+        'r:19 G#4:.75 G#4:.25 G#4:3 G#4:.75 G#4:.25 G#4:2 A4:2 G#4:2 F#4:1 B4:1 E4:4',
+        `${trio('G#3 C#4 E4', 8)} ${trio('A3 C#4 E4', 2)} ${trio('A3 D4 F#4', 2)} ${trio('G#3 C4 F#4 G#3 C#4 E4 G#3 C#4 D#4 F#3 C4 D#4')} ${trio('E3 G#3 C#4')} ${trio('G#3 C#4 E4', 3)} ${trio('G#3 D#4 F#4', 4)} ${trio('G#3 C#4 E4', 2)} ${trio('A3 C#4 F#4', 2)} ${trio('G#3 B3 E4', 2)} ${trio('A3 B3 D#4', 2)} ${trio('G#3 B3 E4', 4)}`,
+        'C#3:4 B2:4 A2:2 F#2:2 G#2:4 C#3:4 C3:4 C#3:2 F#2:2 B2:4 E3:4'],
+      boss: [138, .6, // 그리그, 산왕의 궁전에서
+        `${rep(`${king('B3', 'C#4', 'D4', 'E4', 'F#4')} F4:.5 C#4:.5 F4:1 E4:.5 C4:.5 E4:1 ${q('B3 C#4 D4 E4 F#4 D4 F#4 B4', .5)} A4:.5 F#4:.5 D4:.5 F#4:.5 A4:2`, 2)} ${rep(`${king('F#4', 'G#4', 'A#4', 'B4', 'C#5')} D5:.5 A#4:.5 D5:1 C#5:.5 A#4:.5 C#5:1 ${king('F#4', 'G#4', 'A#4', 'B4', 'C#5')} D5:.5 A#4:.5 D5:1 C#5:2`, 2)}`,
+        `${rep('B2:1 F#3:1', 16)} ${rep('F#2:1 C#3:1', 16)}`]
+    };
+  })();
+  const PITCH = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const score = (id) => { // 글로 적은 곡을 [시작 박, 높이, 길이, 가락인지] 목록으로
+    const t = TUNES[id]; if (t.list) return t; const list = []; t.ends = [];
+    t.slice(2).forEach((line, k) => { let at = 0; for (const w of line.split(' ')) { const [n, d] = w.split(':'), len = +d; if (n !== 'r') { const oct = +n[n.length - 1], semi = PITCH[n[0]] + (n[1] === '#' ? 1 : 0) + (oct - 4) * 12 - 9; list.push([at, 440 * 2 ** (semi / 12), len, k === 0]); } at += len; } t.ends.push(Math.round(at * 1000) / 1000); });
+    t.list = list.sort((a, b) => a[0] - b[0]); t.len = Math.round(Math.max(...t.ends)); return t;
   };
-  const CALL = { // 가끔 들리는 소리: [쉬는 초, 모양, 크기, 음 묶음들. 음은 시작, 높이, 끝 높이, 길이]
-    hangang: [5, 'sine', .010, [[0, 2300, 2900, .09], [.14, 2600, 2200, .1]], [[0, 2800, 2400, .07], [.1, 2800, 2400, .07], [.2, 2900, 3200, .1]]],
-    myeong: [4, 'triangle', .010, [[0, 784, 784, .3], [.18, 1047, 1047, .45]], [[0, 659, 659, .22], [.14, 784, 784, .22], [.28, 988, 988, .4]]],
-    palace: [4, 'triangle', .020, [[0, 294, 290, 1.1], [.5, 392, 388, 1.2]], [[0, 440, 435, 1], [.35, 392, 388, 1], [.9, 294, 290, 1.4]], [[0, 220, 218, 1.5]]],
-    snow: [6, 'sine', .007, [[0, 1568, 1568, .9], [.22, 2093, 2093, 1.1]], [[0, 1760, 1760, 1]]],
-    busan: [7, 'sine', .010, [[0, 1250, 850, .26], [.34, 1300, 820, .3]], [[0, 1150, 780, .32]]],
-    jeju: [6, 'sine', .009, [[0, 1900, 2500, .14], [.2, 2500, 1700, .2]], [[0, 1046, 1040, .5], [.3, 1318, 1310, .6]]],
-    forest: [1.6, 'triangle', .006, [0, .06, .12, .18].map((t) => [t, 4100, 4050, .035]), [0, .07, .14].map((t) => [t, 3700, 3650, .04])]
-  };
-  let air = null;
-  function airStop() { if (!air) return; const a = air; air = null; const t = audio.currentTime; a.out.gain.cancelScheduledValues(t); a.out.gain.setTargetAtTime(0, t, .25); setTimeout(() => { a.src.stop(); a.lfo.stop(); a.out.disconnect(); }, 1500); }
-  function airCall(out, calls) {
-    const [, type, vol, ...sets] = calls;
-    for (const [at, f, e, d] of pick(sets)) {
-      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + .02 + at;
-      o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(e, t + d);
-      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + Math.min(.02, d / 3)); g.gain.exponentialRampToValueAtTime(.0001, t + d);
-      o.connect(g); g.connect(out); o.start(t); o.stop(t + d + .02);
-    }
+  let air = null; const airAt = {};
+  function airStop() { if (!air) return; const a = air; air = null; const t = audio.currentTime; airAt[a.id] = Math.max(0, (t - a.start) / a.beat); a.out.gain.cancelScheduledValues(t); a.out.gain.setTargetAtTime(0, t, .2); setTimeout(() => a.out.disconnect(), 1500); }
+  function pluck(out, t, f, d, lead) { // 오르골과 피아노 사이 소리
+    const g = audio.createGain(), vol = lead ? .034 : .017; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .012); g.gain.exponentialRampToValueAtTime(vol * .35, t + d * .5); g.gain.exponentialRampToValueAtTime(.0001, t + d); g.connect(out);
+    for (const [k, type, v] of [[1, 'triangle', 1], [2, 'sine', lead ? .28 : .5]]) { const o = audio.createOscillator(), h = audio.createGain(); o.type = type; o.frequency.value = f * k; h.gain.value = v; o.connect(h); h.connect(g); o.start(t); o.stop(t + d + .02); }
   }
   function airTick() {
     try {
-      const id = save.sound && (!TEST || window.__air) && !document.hidden && S.mode === 'playing' && S.players.length ? S.map : '';
+      const on = save.sound && (!TEST || window.__air) && !document.hidden, m = S.mode;
+      const id = !on || m === 'paused' ? '' : m === 'menu' || m === 'ended' || !S.players.length ? 'menu' : S.boss && S.boss.final ? 'boss' : S.map;
       if (air && air.id !== id) airStop();
-      if (!id) return;
-      const Ctor = window.AudioContext || window.webkitAudioContext; if (!Ctor) return;
-      audio = audio || new Ctor(); if (audio.state !== 'running') { audio.resume(); return; }
-      if (!air) {
-        const [type, hz, vol, rate, sway] = AIR[id], n = audio.sampleRate * 4, t = audio.currentTime;
-        if (!airTick.buf) { const b = airTick.buf = audio.createBuffer(1, n, audio.sampleRate), q = b.getChannelData(0), fade = audio.sampleRate / 4 | 0; let v = 0; for (let i = 0; i < n; i++) { v = v * .94 + (Math.random() * 2 - 1) * .34; q[i] = v; } for (let i = 0; i < fade; i++) { const u = i / fade; q[n - fade + i] = q[n - fade + i] * (1 - u) + q[i] * u; } airTick.from = fade / audio.sampleRate; }
-        const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(), lfo = audio.createOscillator(), amt = audio.createGain(), out = audio.createGain();
-        src.buffer = airTick.buf; src.loop = true; src.loopStart = airTick.from; src.loopEnd = 4; f.type = type; f.frequency.value = hz; f.Q.value = .7; g.gain.value = vol; lfo.frequency.value = rate; amt.gain.value = vol * sway;
-        out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(1, t, .8); src.connect(f); f.connect(g); g.connect(out); out.connect(audio.destination); lfo.connect(amt); amt.connect(g.gain); src.start(t); lfo.start(t);
-        air = { id, src, lfo, out, next: t + 1.5 };
-      } else if (audio.currentTime > air.next) { air.next = audio.currentTime + CALL[id][0] * (.6 + Math.random() * .9); airCall(air.out, CALL[id]); }
+      if (!id || !audio || audio.state !== 'running') return;
+      const s = score(id), now = audio.currentTime;
+      if (!air) { const beat = 60 / s[0], from = Math.floor((airAt[id] || 0) % s.len), out = audio.createGain(); out.gain.value = 1; out.connect(soundOn.to); air = { id, out, beat, start: now + .15 - from * beat, loop: 0, i: s.list.findIndex((n) => n[0] >= from) }; if (air.i < 0) { air.i = 0; air.loop = 1; } }
+      for (let guard = 0; guard < 200; guard++) { // 1.6초 앞까지 미리 적어 둠
+        if (air.i >= s.list.length) { air.i = 0; air.loop++; }
+        const [at, f, d, lead] = s.list[air.i], t = air.start + (at + air.loop * s.len) * air.beat; if (t > now + 1.6) break;
+        air.i++; if (t > now - .05) pluck(air.out, Math.max(t, now), f, Math.max(.28, d * air.beat * s[1]), lead);
+      }
     } catch (_) { /* 소리는 없어도 진행 */ }
   }
   setInterval(airTick, 400);
@@ -536,6 +568,7 @@
     if (id === 'pauseScreen') $('pauseJoint').textContent = S.duo ? `합동기: ${S.moves.map((m) => `${JOINTS[m].name}(${JOINTS[m].how})`).join(', ')}` : '공격은 자동 · 가까운 적부터 공격';
     for (const s of ['menuScreen', 'levelScreen', 'pauseScreen', 'endScreen', 'linkScreen', 'storyScreen']) $(s).classList.toggle('hidden', s !== id);
     $('hud').classList.toggle('hidden', id === 'menuScreen' || id === 'endScreen' || id === 'storyScreen');
+    document.querySelector('.skills').classList.toggle('hidden', id === 'menuScreen' || id === 'endScreen' || id === 'storyScreen'); // 시작 화면에 스킬 버튼이 남지 않게
     $('topbar').classList.toggle('hidden', id !== 'menuScreen');
   }
 
@@ -723,7 +756,7 @@
     const back = !given && save.go ? myTrip() : null; if (back) picks.splice(0, 9, ...back.ps.map((p) => p.id));
     if (!given) { S.diff = diffOf(back ? back.diff : save.level); S.leg = back ? back.leg : 0; S.seed = back ? back.seed : Math.floor(Math.random() * 1e9); } S.saved = !!back; S.D = DIFF[S.diff];
     S.ev = []; S.remote = { x: 0, y: 0 }; S.round++; S.won = false; $('bossHud').classList.add('hidden'); stayAwake();
-    Object.assign(S, { mode: 'playing', foes: [], shots: [], gems: [], bits: [], rings: [], notes: [], time: 0, kills: 0, level: 1, xp: 0, nextXp: 6, offer: null, queue: [], moves: ['cross'], swings: [], pair: newPair(), taught: false,
+    Object.assign(S, { mode: 'playing', foes: [], shots: [], gems: [], bits: [], rings: [], notes: [], time: 0, kills: 0, level: 1, xp: 0, nextXp: 6, offer: null, queue: [], owe: false, moves: ['cross'], swings: [], pair: newPair(), taught: false,
       boss: null, bossStage: 0, gauge: 0, bond: 1, reviveBoost: 1, near: false, nearFor: 0, spawn: .4, shake: 0, toast: 0,
       stats: { together: 0, joints: 0, agree: 0, votes: 0, rope: 0, dodges: 0, quests: 0 }, forest: newForest(), freeze: 0, lures: [], shot: null, want: null, ropeWait: 0,
       zones: [], later: [], slowmo: 0, revives: S.D.revives, warned: 0,
@@ -733,7 +766,7 @@
       return { i, b, yaw: 0, yawTo: 0, x: n > 1 ? (i ? 45 : -45) : 0, y: 20, r: 14, cd: [0, 2, 0, 0], up: [-1, -1, -1, -1], cdr: 1, cdk: [1, 1, 1, 1], wp: 'range', own: {}, rel: [], big: 1, fl: 0, combo: 0, rollAt: -9, rollTo: 0, dashDmg: 0, dashMode: -1, trail: 0, storm: 0, dash: 0, roll: 0, shield: 0, shieldFor: 0, counter: 0, cheer: 0, sharp: 0, hp: b.hp * (n > 1 ? 1 : 1.35), maxHp: b.hp * (n > 1 ? 1 : 1.35), regen: n > 1 ? 0 : .8, speed: b.speed, damage: b.damage, cadence: b.cadence, range: b.range,
         magnet: 72, extra: 0, armor: 0, cool: .3 + i * .15, safe: 1.5, flash: 0, walk: 0, down: false, revive: 0, kills: 0, downs: 0, saves: 0 };
     });
-    if (back) { for (const k of ['level', 'xp', 'nextXp', 'bond', 'reviveBoost', 'time', 'kills', 'revives']) if (typeof back[k] === 'number') S[k] = back[k]; if (Array.isArray(back.moves)) S.moves = [...back.moves]; S.taught = !!back.taught; Object.assign(S.stats, back.stats); S.players.forEach((p, i) => { const { id, ...rest } = JSON.parse(JSON.stringify(back.ps[i])); Object.assign(p, rest, { hp: rest.maxHp }); }); if (!back.ps[0].wp && S.level > 1) S.queue.push({ k: 'weapon', lv: S.level }); }
+    if (back) { for (const k of ['level', 'xp', 'nextXp', 'bond', 'reviveBoost', 'time', 'kills', 'revives']) if (typeof back[k] === 'number') S[k] = back[k]; if (Array.isArray(back.moves)) S.moves = [...back.moves]; S.taught = !!back.taught; Object.assign(S.stats, back.stats); S.players.forEach((p, i) => { const { id, ...rest } = JSON.parse(JSON.stringify(back.ps[i])); Object.assign(p, rest, { hp: rest.maxHp }); }); if (!back.ps[0].wp && S.level > 1) S.owe = true; }
     enterLeg(S.leg); S.cam.z = baseZoom();
     sticks[0] = sticks[1] = null; keys.clear();
     for (let i = 0; i < 2; i++) {
@@ -1057,7 +1090,7 @@
   const windowAt = (lv) => ({ 2: 'weapon', 4: 'evo1', 6: 'stat', 8: 'evo2', 10: 'cool', 12: 'evo3', 14: 'stat', 16: 'cool' })[lv] || 'stat';
   function levelGain() { // 창은 짝수 레벨에만. 사이 레벨에는 조금씩 저절로 강해짐
     for (const p of S.players) { p.damage *= 1.05; p.maxHp *= 1.03; if (!p.down) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * .12); note(p.x, p.y - 44, `레벨 ${S.level}`, 1.1); ring(p.x, p.y, 60, .4, '#ffe08a'); }
-    if (S.level % 2 === 0) S.queue.push({ k: windowAt(S.level), lv: S.level }); else beep('up');
+    if (S.owe || S.level % 2 === 0) { S.queue.push({ k: S.owe ? 'weapon' : windowAt(S.level), lv: S.level }); S.owe = false; } else beep('up');
     if (S.level === UNLOCK[2]) toast('새 스킬 해금'); else if (S.level === UNLOCK[3]) toast('필살기 해금');
   }
   const some = (pool, n) => { const out = []; while (out.length < Math.min(n, pool.length)) { const u = pick(pool); if (!out.includes(u)) out.push(u); } return out; };
@@ -2323,5 +2356,5 @@
   if (!initWorld()) { $('roomNote').textContent = ''; document.body.classList.add('no3d'); }
   save.picks = save.picks.map((id) => buddyOf(id).id); if (save.picks[1] === save.picks[0] && save.plays === 0) save.picks[1] = 'malti';
   drawMenu(); show('menuScreen'); resize();
-  if (TEST) window.__game = { S, N, R, save, update, render, startRun, vote, applyVotes, finish, castJoint, spawnBoss, strike, useSkill, react, enterLeg, travel, makeLand, gapAt, stay, need, TRIP, GATE, questLine, hurt, moment, buddies, drawMenu, openLevel, offers, gain, levelGain, WSK, stats, relics, JOINTS, skillOf, CASTW, keys, updateHud, snapshot, gem, applySnap, SK, DIFF, startQuest, updateQuest, missions, QKINDS, Q_TICK, route, kindAt, updatePlace, questMarks, questText, MAPS, spawnFoe, KINDS, cardClock };
+  if (TEST) window.__game = { TUNES, score, S, N, R, save, update, render, startRun, vote, applyVotes, finish, castJoint, spawnBoss, strike, useSkill, react, enterLeg, travel, makeLand, gapAt, stay, need, TRIP, GATE, questLine, hurt, moment, buddies, drawMenu, openLevel, offers, gain, levelGain, WSK, stats, relics, JOINTS, skillOf, CASTW, keys, updateHud, snapshot, gem, applySnap, SK, DIFF, startQuest, updateQuest, missions, QKINDS, Q_TICK, route, kindAt, updatePlace, questMarks, questText, MAPS, spawnFoe, KINDS, cardClock };
 })();
