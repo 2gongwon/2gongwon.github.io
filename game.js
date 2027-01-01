@@ -14,7 +14,7 @@
   const clock = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const TEST = new URLSearchParams(location.search).has('test');
   const PLAYER_COLORS = ['#ffc15a', '#8fd0ff'];
-  const VER = 7; // 두 기기의 게임 버전이 같아야 함께 할 수 있음
+  const VER = 8; // 두 기기의 게임 버전이 같아야 함께 할 수 있음
 
   /* ───────── 한 판의 흐름과 난이도 ───────── */
   const PACE = .8; // 적이 세지는 빠르기
@@ -126,8 +126,9 @@
     for (const g of land.segs) { if (!all && shut(g)) continue; const d = segDist(g, x, y) - g.w; if (d < best) best = d; }
     return best;
   }
+  const calm = (p) => !!S.quest && ['heavy', 'beat', 'pass', 'eyes', 'decoy', 'race'].includes(S.quest.type) && Math.hypot(p.x - S.quest.x, p.y - S.quest.y) < 260; // 협동 퀘스트 자리에서는 눈길이 미끄럽지 않음
   function kindAt(p) { // 밟고 있는 길의 종류
-    const L = S.land; if (!L) return ''; for (const g of L.segs) if (g.kind && segDist(g, p.x, p.y) < g.w) return L.nodes.some((c) => !c.plain && nodeGap(c, p.x, p.y) < -20) ? '' : g.kind; return '';
+    const L = S.land; if (!L) return ''; for (const g of L.segs) if (g.kind && segDist(g, p.x, p.y) < g.w) return (g.kind === 'ice' && calm(p)) || L.nodes.some((c) => !c.plain && nodeGap(c, p.x, p.y) < -20) ? '' : g.kind; return '';
   }
   function rise(x, y) { // 길 밖 언덕의 높이
     const L = S.land; if (!L || y < 380) return 0; if (L.hill) return clamp((gapAt(L, x, y, false, true) - 24) * .42, 0, L.hill);
@@ -785,7 +786,7 @@
   /* ───────── 지역 이동 ───────── */
   function enterLeg(n) {
     if (n && S.leg !== n) $('guide').classList.add('hidden');
-    Object.assign(S, { leg: n, map: TRIP[n], seen: new Set(), legT: 0, done: 0, doors: 0, again: null, gate: 0, inGate: 0, warp: 2.8, quest: null, questWait: 3, boss: null, bossStage: 0, foes: [], shots: [], gems: [], bits: [], rings: [], notes: [], zones: [], lures: [], later: [], forest: newForest(), windFor: 0, windA: 0, windWait: 14, spawn: 3, near: false, nearFor: 0, ropeWait: 0, slowmo: 0, swings: [], pair: newPair() });
+    Object.assign(S, { leg: n, map: TRIP[n], seen: new Set(), legT: 0, done: 0, doors: 0, again: null, gate: 0, inGate: 0, warp: 2.8, quest: null, questWait: 3, boss: null, bossStage: 0, fails: 0, foes: [], shots: [], gems: [], bits: [], rings: [], notes: [], zones: [], lures: [], later: [], forest: newForest(), windFor: 0, windA: 0, windWait: 14, spawn: 3, near: false, nearFor: 0, ropeWait: 0, slowmo: 0, swings: [], pair: newPair() });
     S.land = makeLand(S.seed * 31 + n, here().top); const c = S.land.start; S.seen.add(c.id); $('bossHud').classList.add('hidden');
     S.players.forEach((p, i) => { Object.assign(p, { x: c.x + (S.duo ? (i ? 45 : -45) : 0), y: c.y + 20, yaw: Math.PI, yawTo: Math.PI, vx: 0, vy: 0, roll: 0, dash: 0, trail: 0, pred: 0, fly: null, lift: 0, safe: 3.6 }); p.tx = p.x; p.ty = p.y; });
     S.cam.x = c.x; S.cam.y = c.y;
@@ -1236,23 +1237,42 @@
     missions.key = key; return (missions.list = TRIP.map((_, i) => { const two = [n[i], S.duo ? c[i] : c[(i + 3) % 12]]; return r() < .5 ? two : two.reverse(); }));
   }
   const left = (o) => (o.t > 0 ? ` · ${Math.ceil(o.t)}초` : ''), who = (i) => (S.online ? (i === ME() ? '내가' : `${nameOf(i)}`) : nameOf(i));
-  const Q_TEXT = {
-    carry: (o) => (o.by < 0 ? `${here().item} 찾기` : `${here().got} 광장까지 운반`), collect: (o) => `${here().things} 수집 ${o.on}/${MANY}`, duck: (o) => (o.by < 0 ? '아기 오리 찾기' : '아기 오리 광장까지 호위'),
-    deliver: (o) => (o.by < 0 ? '급한 배달 상자 찾기' : `표시된 곳까지 배달${left(o)}`), rescue: (o) => `길 잃은 강아지 구조 ${o.on}/3 · 옆에서 2초 대기`, elite: () => '정예 몬스터 처치', hunt: (o) => `제한 시간 처치 ${o.on}/${o.by}${left(o)}`, nests: (o) => `몬스터 둥지 파괴 ${o.on}/3`,
-    thief: () => '보물 도둑 추격 · 길목 차단', survive: (o) => `몰려오는 적 버티기${left(o)}`, run: (o) => `깃발 순서대로 통과 ${o.on}/${o.pts.length}${left(o)}`, guard: (o) => `등불 지키기 ${Math.round(o.prog * 100)}%${left(o)}`,
-    heavy: (o) => (o.by < 0 ? '큰 상자 양쪽에 한 명씩 서서 들기' : `간격 유지하며 함께 운반 · 충격 ${o.on}/3`), bells: (o) => `빛줄을 길게 당겨 종 울리기 ${o.pts.filter((q) => q.s).length}/6`, beat: (o) => `발판 동시에 밟기 ${o.on}/4 · 밟고 내려오기 반복`, pass: (o) => `공 주고받기 ${o.on}/5 · 떨어질 자리로 이동`,
-    eyes: (o) => (ME() === o.by ? `파트너 안내대로 발판 건너기 ${o.on}/5` : `안전한 발판을 말로 안내 ${o.on}/5`), decoy: (o) => `자물쇠 ${nameOf(o.by)} · 미끼 ${nameOf(1 - o.by)} (${o.on + 1}/2)`, twins: (o) => (o.t > 0 ? `남은 정예 바로 처치${left(o)}` : '쌍둥이 정예 동시에 처치'), race: () => '각자 표시된 곳에 동시에 도착'
+  const Q_NAME = { carry: () => `${here().item} 나르기`, collect: () => `${here().things} 모으기`, duck: () => '아기 오리 데려오기', deliver: () => '급한 배달', rescue: () => '길 잃은 강아지 구조', elite: () => '정예 몬스터 처치', hunt: () => '빠르게 처치하기', nests: () => '몬스터 둥지 파괴', thief: () => '보물 도둑 잡기', survive: () => '버티기', run: () => '깃발 달리기', guard: () => '등불 지키기',
+    heavy: () => '큰 상자 함께 들기', bells: () => '빛줄로 종 울리기', beat: () => '발판 동시에 밟기', pass: () => '공 주고받기', eyes: () => '말로 길 안내하기', decoy: () => '자물쇠 열기', twins: () => '쌍둥이 정예 처치', race: () => '각자 자리에 서기' };
+  const Q_HOW = { // 퀘스트가 시작될 때 잠깐 보이는 설명
+    carry: () => `분홍 화살표를 따라가 ${here().item} 줍기. 그다음 광장까지 가져가기`, collect: () => `분홍 화살표를 따라가 ${here().things} ${MANY}개 줍기`, duck: () => '오리 옆으로 가면 따라옴. 멀어지지 않게 광장까지 걷기', deliver: () => '상자를 주우면 시간이 줄기 시작. 표시된 곳까지 가져가기', rescue: () => '강아지 옆에 2초 서 있기. 모두 3마리',
+    elite: () => '분홍 화살표 쪽의 큰 몬스터 1마리 처치', hunt: () => `몬스터 ${S.duo ? 16 : 10}마리 처치. 첫 처치부터 32초 안에 완료`, nests: () => '분홍 화살표 쪽의 둥지 3개 부수기. 둥지에서 몬스터가 계속 나옴', thief: () => '도망가는 도둑 처치. 멈추게 하는 스킬을 쓰면 쉬움', survive: () => '30초 동안 쓰러지지 않고 버티기', run: () => '첫 깃발부터 차례로 지나가기. 시간이 끝나면 처음부터', guard: () => '등불 옆에 가면 불이 켜짐. 28초 동안 몬스터가 등불에 붙지 못하게 막기',
+    heavy: () => '상자 양쪽에 한 명씩 서면 들림. 너무 붙거나 멀어지지 않게 표시된 곳까지 걷기', bells: () => '둘이 떨어져 서면 사이에 빛줄이 생김. 빛줄이 종에 닿으면 울림. 모두 6개', beat: () => '발판 2개에 한 명씩 동시에 올라가기. 내려왔다가 다시, 모두 4번', pass: () => '공이 떨어질 원으로 이동해 받기. 번갈아 5번', eyes: () => '한 명만 안전한 발판이 보임. 보이는 사람이 말로 알려 주고 다른 한 명이 건너기',
+    decoy: () => '원 2개에 한 명씩 들어가 5초 동안 함께 서 있기. 자리를 바꿔 한 번 더 하면 열림', twins: () => '몬스터 2마리의 체력을 비슷하게 깎기. 한 마리를 잡으면 남은 한 마리를 바로 처치', race: () => '원 2개에 한 명씩 들어가 1초 동안 함께 서 있기' };
+  const mine = (i) => !S.online || i === ME(), both2 = (text, A, B) => { // 둘이 각자 원에 서는 퀘스트: 지금 누가 비었는지까지
+    const a = on(S.players[A[0]], A[1], A[2], 44), b = on(S.players[B[0]], B[1], B[2], 44); if (a && b) return `좋음. 그대로 서 있기 ${text}`; if (!S.online) return a || b ? `${nameOf((a ? B : A)[0])} 자리 비어 있음 ${text}` : `이름이 적힌 원에 각자 들어가기 ${text}`; const me = A[0] === ME() ? a : b; return me ? `${nameOf(1 - ME())} 기다리는 중 ${text}` : `'내 자리' 원에 들어가기 ${text}`; };
+  const Q_TEXT = { // 지금 할 일
+    carry: (o) => (o.by < 0 ? `${here().item} 찾아 줍기` : '광장으로 가져가기'), collect: (o) => `${here().things} 줍기 ${o.on}/${MANY}`, duck: (o) => (o.by < 0 ? '오리 옆으로 가기' : '오리와 함께 광장까지 걷기'),
+    deliver: (o) => (o.by < 0 ? '배달 상자 찾아 줍기' : `표시된 곳까지 가져가기${left(o)}`), rescue: (o) => `강아지 옆에 2초 서 있기 ${o.on}/3`, elite: () => '화살표 쪽 큰 몬스터 처치', hunt: (o) => `몬스터 처치 ${o.on}/${o.by}${left(o)}`, nests: (o) => `둥지 부수기 ${o.on}/3`,
+    thief: () => '도둑 쫓아가 처치', survive: (o) => `쓰러지지 않고 버티기${left(o)}`, run: (o) => `다음 깃발로 이동 ${o.on}/${o.pts.length}${left(o)}`, guard: (o) => (o.t > 0 ? `등불에 붙는 몬스터 처치 · 등불 ${Math.round(o.prog * 100)}%${left(o)}` : '등불 옆으로 가서 불 켜기'),
+    heavy: (o) => (o.by < 0 ? '상자 양쪽에 한 명씩 서기' : `간격 그대로 표시된 곳까지 걷기 · 충격 ${o.on}/3`), bells: (o) => `둘 사이 빛줄을 종에 대기 ${o.pts.filter((q) => q.s).length}/6`, beat: (o) => `발판에 동시에 올라갔다 내려오기 ${o.on}/4`,
+    pass: (o) => (o.by < 0 ? '둘 다 공 근처로 모이기' : `${S.online ? (mine(o.by) ? '내가 받을 차례. 원으로 이동' : `${nameOf(o.by)} 차례`) : `${nameOf(o.by)} 차례. 원으로 이동`} ${o.on}/5`),
+    eyes: (o) => (ME() === o.by ? `파트너 말을 듣고 발판 건너기 ${o.on}/5` : `초록 발판 위치를 파트너에게 말해 주기 ${o.on}/5`), decoy: (o) => both2(`${Math.round(o.prog * 100)}% (${o.on + 1}/2번째)`, [o.by, o.x, o.y], [1 - o.by, o.gx, o.gy]), twins: (o) => (o.t > 0 ? `남은 한 마리 바로 처치${left(o)}` : '두 마리 체력 비슷하게 깎기'),
+    race: (o) => both2('', [0, o.pts[0].x, o.pts[0].y], [1, o.pts[1].x, o.pts[1].y])
   };
-  const Q_DONE = { carry: '운반 완료', collect: '수집 완료', duck: '아기 오리 호위 완료', deliver: '배달 성공', rescue: '강아지 3마리 구조 완료', elite: '정예 처치', hunt: '제한 시간 처치 성공', nests: '둥지 모두 파괴', thief: '보물 도둑 검거', survive: '버티기 성공', run: '깃발 통과 완료', guard: '등불 방어 성공', heavy: '큰 상자 운반 완료', bells: '종 6개 연주 성공', beat: '박자 일치', pass: '5회 연속 패스 성공', eyes: '눈과 발 성공', decoy: '자물쇠 해제', twins: '쌍둥이 정예 처치', race: '동시 도착 성공' };
-  const questText = (o) => (COOP.includes(o.type) ? '협동 · ' : '') + Q_TEXT[o.type](o);
-  const questLine = () => (S.quest ? `퀘스트 ${S.done + 1}/${need()} · ${questText(S.quest)}` : S.gate ? `포털 개방 · ${S.duo ? '둘이 함께 ' : ''}광장 포털 입장` : S.boss ? `${S.boss.name} 처치` : S.done >= need() && GUARD.includes(S.leg) ? `광장에서 ${S.leg === LAST ? '최종 보스' : '문지기'} 처치` : '');
+  const Q_DONE = { carry: '운반 완료', collect: '수집 완료', duck: '아기 오리 호위 완료', deliver: '배달 성공', rescue: '강아지 3마리 구조 완료', elite: '정예 처치', hunt: '제한 시간 처치 성공', nests: '둥지 모두 파괴', thief: '보물 도둑 검거', survive: '버티기 성공', run: '깃발 통과 완료', guard: '등불 방어 성공', heavy: '큰 상자 운반 완료', bells: '종 6개 연주 성공', beat: '박자 일치', pass: '5회 연속 패스 성공', eyes: '눈과 발 성공', decoy: '자물쇠 해제', twins: '쌍둥이 정예 처치', race: '함께 도착 성공' };
+  const questLine = () => (S.quest ? Q_TEXT[S.quest.type](S.quest) : S.gate ? `포털 개방 · ${S.duo ? '둘이 함께 ' : ''}광장 포털 입장` : S.boss ? `${S.boss.name} 처치` : S.done >= need() && GUARD.includes(S.leg) ? `광장에서 ${S.leg === LAST ? '최종 보스' : '문지기'} 처치` : '');
+  const questText = (o) => `${Q_NAME[o.type]()} · ${Q_HOW[o.type]()} · ${Q_TEXT[o.type](o)}`;
+  const brief = { type: '', till: 0 };
+  function questBoxDraw() { // 첫 줄은 퀘스트 이름, 둘째 줄은 지금 할 일. 처음 12초는 하는 방법도 함께
+    const box = $('questBox'), o = S.quest, t = questLine(), key = o ? `${S.leg}.${S.done}.${o.type}` : ''; if (key !== brief.type) { brief.type = key; brief.till = S.time + 12; }
+    box.classList.toggle('hidden', !t); box.classList.toggle('open', !!S.gate); if (!t) return;
+    const name = o ? `${COOP.includes(o.type) ? '협동 ' : ''}퀘스트 ${S.done + 1}/${need()} · ${Q_NAME[o.type]()}` : '', how = o && S.time < brief.till ? Q_HOW[o.type]() : '', full = `${name}|${how}|${t}`; if (box.dataset.t === full) return; box.dataset.t = full;
+    const row = (text, css) => { const el = document.createElement('div'); el.textContent = text; el.style.cssText = css; return el; };
+    box.replaceChildren(...[name && row(name, 'font-size:12px;opacity:.85'), how && row(how, 'color:#fff3dc;font-weight:600;word-break:keep-all;margin:2px 0'), row(t, 'word-break:keep-all' + (name ? ';color:#ffe08a;font-size:14.5px' : ''))].filter(Boolean));
+  }
   const spots = () => S.land.nodes.filter((c) => c.id !== PZ && !c.plain && !shut(c)), nodeOf = (p) => spots().reduce((a, c) => (dist(c, p) < dist(a, p) ? c : a));
   function questSpot(from) { // 안 가 본 곳을 먼저, 너무 가깝지 않게
     const ok = spots(), far = ok.filter((c) => c !== S.land.start && dist(c, from) > 380 && S.players.every((p) => dist(p, c) > 260)), fresh = far.filter((c) => !S.seen.has(c.id)); return pick(fresh.length ? fresh : far.length ? far : ok);
   }
   function away(from, lo, hi) { const D = route(from), ok = spots().filter((c) => c !== from && D.has(c.id)), fit = ok.filter((c) => D.get(c.id) > lo && D.get(c.id) < hi); const c = pick(fit.length ? fit : ok); return { c, len: D.get(c.id) }; }
   function three(from) { const ok = spots().filter((c) => c !== S.land.start).sort(() => Math.random() - .5), out = []; for (const c of [...ok.filter((q) => dist(q, from) > 250), ...ok]) if (out.length < 3 && !out.includes(c)) out.push(c); return out.map((c) => ({ x: c.x, y: c.y, s: 0 })); }
-  function qFoe(kind, at, mul, o = {}) { if (S.foes.length > 120) S.foes.splice(0, 12); spawnFoe(kind); const f = S.foes[S.foes.length - 1]; if (!f.elite) { f.elite = true; f.r *= 1.4; } Object.assign(f, { x: at.x, y: at.y, q: 1, hold: 1, xp: 6 }, o); f.hp = f.maxHp = f.maxHp / (f.maxHp > 400 ? 3 : 1) * mul; return f; }
+  function qFoe(kind, at, mul, o = {}) { if (S.foes.length > 120) { let n = 12; S.foes = S.foes.filter((f) => f.q || n-- <= 0); } spawnFoe(kind); const f = S.foes[S.foes.length - 1]; if (!f.elite) { f.elite = true; f.r *= 1.4; } Object.assign(f, { x: at.x, y: at.y, q: 1, hold: 1, xp: 6 }, o); f.hp = f.maxHp = f.maxHp / (f.maxHp > 400 ? 3 : 1) * mul; return f; }
   const along = (pts, n) => { const L = pts.reduce((a, p, i) => (i ? a + dist(p, pts[i - 1]) : 0), 0), out = []; for (let k = 0; k < n; k++) { let d = (k + .5) / n * L; for (let i = 1; i < pts.length; i++) { const l = dist(pts[i], pts[i - 1]); if (d <= l || i === pts.length - 1) { const u = l ? clamp(d / l, 0, 1) : 0, nx = -(pts[i].y - pts[i - 1].y) / (l || 1), ny = (pts[i].x - pts[i - 1].x) / (l || 1), e = (k % 2 ? 1 : -1) * 26; out.push(stay({ x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * u + nx * e, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * u + ny * e })); break; } d -= l; } } return out; };
   function startQuest(type) {
     const c = questSpot(alive()[0] || S.cam), o = S.quest = { type, x: c.x, y: c.y, gx: 0, gy: 120, by: -1, prog: 0, on: 0, t: 0, pts: [], c };
@@ -1269,14 +1289,14 @@
     else if (type === 'beat' || type === 'decoy') { o.x = c.x - 70; o.gx = c.x + 70; o.gy = c.y; if (type === 'decoy') o.by = Math.random() < .5 ? 0 : 1; }
     else if (type === 'eyes') { const q = spots().sort((a, b) => b.r - a.r || Math.random() - .5)[0], big = spots().filter((n) => n.r >= 104), n = pick(big.filter((b) => dist(b, alive()[0]) > 260)) || q; o.x = n.x; o.y = n.y; o.by = Math.random() < .5 ? 0 : 1; let k = Math.floor(Math.random() * 3); for (let row = 0; row < 5; row++) { const was = k; if (row) k = clamp(k + pick([-1, 0, 1]), 0, 2); for (let i = 0; i < 3; i++) o.pts.push({ x: o.x + (i - 1) * TILE, y: o.y + 80 - row * TILE, s: i === k || i === was ? 1 : 0 }); } }
     else if (type === 'race') { const lx = S.online ? 900 : Math.max(150, (W - 170) / (baseZoom() * .62)) * .8, ly = S.online ? 900 : Math.max(150, (H - 250) / (baseZoom() * .62)) * .8, mine = S.land.links.filter((l) => !shut(l) && (l.a === c.id || l.b === c.id)).map((l) => { const p = l.pts[l.pts.length >> 1]; return S.online ? S.land.byId.get(l.a === c.id ? l.b : l.a) : { x: p.x, y: p.y }; }).filter((q) => q.id !== PZ && !(q.y < 420 && Math.abs(q.x) < 300)).sort(() => Math.random() - .5); let two = null; for (const a of mine) for (const b of mine) if (!two && a !== b && dist(a, b) > 180 && Math.abs(a.x - b.x) < lx && Math.abs(a.y - b.y) < ly) two = [a, b]; const e = Math.min(lx / 2, c.r - 30); two = two || [{ x: c.x - e, y: c.y }, { x: c.x + e, y: c.y }]; o.pts = two.map((p) => { const q = stay({ x: p.x, y: p.y }); return { x: q.x, y: q.y, s: 0 }; }); }
-    toast(`${COOP.includes(type) ? '협동' : '새'} 퀘스트: ${Q_TEXT[type](o)}`); beep('level');
+    toast(`${COOP.includes(type) ? '협동' : '새'} 퀘스트: ${Q_NAME[type]()}`); beep('level');
   }
   function endQuest() {
-    const o = S.quest; S.quest = null; S.again = null; S.done++; S.questWait = 2; S.stats.quests++; const all = S.done >= need(); S.forest.lit = Math.min(S.forest.lamps, S.forest.lit + 5); S.forest.houses = Math.min(7, S.forest.houses + 1); S.forest.fresh = 1.2; emit(['w']); ring(o.gx, o.gy, 150, .6, '#ffe08a', true); burst(o.gx, o.gy, '#ffd24d', 24, 260); beep('joint');
+    const o = S.quest; S.quest = null; S.again = null; S.fails = 0; S.done++; S.questWait = 2; S.stats.quests++; const all = S.done >= need(); S.forest.lit = Math.min(S.forest.lamps, S.forest.lit + 5); S.forest.houses = Math.min(7, S.forest.houses + 1); S.forest.fresh = 1.2; emit(['w']); ring(o.gx, o.gy, 150, .6, '#ffe08a', true); burst(o.gx, o.gy, '#ffd24d', 24, 260); beep('joint');
     const gift = { 0: S.duo ? 'joint' : 'relic', 2: 'relic', 4: S.duo ? 'joint' : 'relic', 5: 'relic' }[S.leg]; if (all && gift) S.queue.push({ k: gift }); else for (const p of S.players) if (!p.down) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * .3);
     toast(all ? '지역 퀘스트 모두 완료' : `${Q_DONE[o.type]} · 체력 회복`); moment(COOP.includes(o.type) ? 20 : 14, Q_DONE[o.type], o.gx, o.gy);
   }
-  function again(text) { const o = S.quest; if (o.mobs) for (const f of o.mobs) f.dead = true; S.again = o.type; S.quest = null; S.questWait = 1.6; toast(`${text} · 다시 시작`); beep('down'); }
+  function again(text) { const o = S.quest; if (o.mobs) for (const f of o.mobs) f.dead = true; S.fails = (S.fails || 0) + 1; const swap = S.fails > 2; S.again = swap ? 'collect' : o.type; S.quest = null; S.questWait = 1.6; toast(swap ? '쉬운 퀘스트로 변경' : `${text} · 다시 시작`); beep('down'); }
   const on = (p, x, y, r = 40) => !!p && !p.down && !p.fly && Math.hypot(p.x - x, p.y - y) < r, home = (o, x, y) => { o.gx = x; o.gy = y; endQuest(); };
   function held(o, r) { if (o.by >= 0 && S.players[o.by].down) o.by = -1; if (o.by < 0) { const p = alive().find((q) => dist(q, o) < 38); if (p) { o.by = p.i; beep('pick'); note(p.x, p.y - 40, '획득', 1); if (o.full && !(o.t > 0)) o.t = o.full; } } else { const p = S.players[o.by]; o.x = p.x; o.y = p.y; } if (o.by >= 0 && Math.hypot(o.x - o.gx, o.y - o.gy) < r) { endQuest(); return true; } return false; }
   function steps(o, A, B, wait, win, miss) { // 둘이 각자 자리를 같은 순간에 밟기
@@ -1305,7 +1325,7 @@
       const drop = (t) => { o.by = -1; o.on = 0; o.prog = 0; note(o.x, o.y - 40, t, 1.2); S.shake = Math.max(S.shake, 5); beep('down'); }; if (!ok || d > 172 || d < 36) { drop(d < 36 ? '너무 가까움' : '놓침'); return; } o.x = (a.x + b.x) / 2; o.y = (a.y + b.y) / 2; if ((a.flash > .1 || b.flash > .1) && S.time - o.hitAt > .7) { o.hitAt = S.time; if (++o.on >= 3) { drop('충격으로 놓침'); return; } } if (Math.hypot(o.x - o.gx, o.y - o.gy) < 64) endQuest();
     },
     bells(o) { const [a, b] = S.players, got = o.pts.filter((q) => q.s).length; if (!S.near) { if (got) { for (const q of o.pts) q.s = 0; toast('빛줄 끊김 · 종 처음부터'); beep('down'); } } else if (dist(a, b) > 120) for (const q of o.pts) if (!q.s && segDist({ a, b }, q.x, q.y) < 22) { q.s = 1; beep('gem'); beep('pick'); ring(q.x, q.y, 60, .4, '#ffe08a'); } const n = o.pts.find((q) => !q.s); if (n) { o.x = n.x; o.y = n.y; } else home(o, o.x, o.y); },
-    beat(o) { const w = S.online ? .5 : .35; steps(o, [[0, o.x, o.y], [1, o.x, o.y]], [[0, o.gx, o.gy], [1, o.gx, o.gy]], w, () => { o.on++; o.prog = o.on / 4; note(o.c.x, o.c.y - 40, `박자 ${o.on}`, .8); beep('up'); if (o.on >= 4) home(o, o.c.x, o.c.y); }, () => { if (o.on) note(o.c.x, o.c.y - 40, '박자 엇갈림', .8); o.on = Math.max(0, o.on - 1); o.prog = o.on / 4; }); },
+    beat(o) { const w = S.online ? .8 : .6; steps(o, [[0, o.x, o.y], [1, o.x, o.y]], [[0, o.gx, o.gy], [1, o.gx, o.gy]], w, () => { o.on++; o.prog = o.on / 4; note(o.c.x, o.c.y - 40, `박자 ${o.on}`, .8); beep('up'); if (o.on >= 4) home(o, o.c.x, o.c.y); }, () => { note(o.c.x, o.c.y - 40, '박자 엇갈림', .8); }); },
     pass(o, dt) {
       const P = S.players; if (o.by < 0) { o.wait = (o.wait ?? .5) - dt; if (o.wait > 0 || !P.every((p) => on(p, o.x, o.y, 170))) return; o.by = Math.random() < .5 ? 0 : 1; o.from = { x: o.x, y: o.y }; o.prog = 0; aimBall(o); return; }
       o.prog += dt / (S.online ? 1.65 : 1.5 - o.on * .07); const u = Math.min(1, o.prog); o.x = o.from.x + (o.gx - o.from.x) * u; o.y = o.from.y + (o.gy - o.from.y) * u; if (o.prog < 1) return;
@@ -1314,12 +1334,14 @@
     },
     eyes(o) { const p = S.players[o.by]; if (p.down) return; const row = Math.floor((o.y + 100 - p.y) / TILE), col = Math.floor((p.x - o.x) / TILE + 1.5); if (row < 0 || row > 4 || col < 0 || col > 2) { if (row < 0 && o.on < 5) o.on = 0; return; } const safe = o.pts[row * 3 + col].s; if (safe && row < o.on) return; if (safe && row === o.on) { o.on++; beep('gem'); if (o.on >= 5) home(o, p.x, p.y); return; } o.on = 0; burst(p.x, p.y, '#ff7a5c', 14, 200); note(p.x, p.y - 40, '함정 · 처음부터', 1); beep('down'); p.x = o.x; p.y = o.y + 100 + 26; p.vx = p.vy = 0; stay(p); },
     decoy(o, dt) { const a = S.players[o.by], b = S.players[1 - o.by], ok = on(a, o.x, o.y, 44) && on(b, o.gx, o.gy, 44); o.prog = clamp(o.prog + (ok ? dt / 4.5 : -dt / 9), 0, 1); if (o.prog < 1) return; if (o.on) { home(o, o.x, o.y); return; } o.on = 1; o.prog = 0; o.by = 1 - o.by; beep('up'); ring(o.x, o.y, 90, .5, '#ffe08a'); toast('자물쇠 1개 해제 · 역할 교대'); },
-    twins(o, dt) { o.mobs.forEach((f, i) => { if (!f.dead) { o.pts[i].x = f.x; o.pts[i].y = f.y; } o.pts[i].s = f.dead ? 1 : 0; }); const gone = o.pts.filter((q) => q.s).length, n = o.pts.find((q) => !q.s); if (gone === 2) { home(o, o.pts[0].x, o.pts[0].y); return; } o.x = n.x; o.y = n.y; if (!gone) { o.t = 0; return; } if (!(o.t > 0)) o.t = 5; else if ((o.t -= dt) <= 0) { o.t = 0; const i = o.pts.findIndex((q) => q.s), f = qFoe('bramble', o.pts[i], 5); f.hp *= .5; o.mobs[i] = f; toast('정예 부활 · 동시에 처치 필요'); beep('boss'); } },
-    race(o) { const [a, b] = o.pts; o.x = a.x; o.y = a.y; for (const k of [0, 1]) o.pts[k].s = on(S.players[k], o.pts[k].x, o.pts[k].y, 44) ? 1 : 0; steps(o, [[0, a.x, a.y]], [[1, b.x, b.y]], 1, () => home(o, a.x, a.y), () => { toast('도착 시간 엇갈림 · 벗어났다가 다시'); beep('down'); }); }
+    twins(o, dt) { o.mobs.forEach((f, i) => { if (!f.dead) { o.pts[i].x = f.x; o.pts[i].y = f.y; } o.pts[i].s = f.dead ? 1 : 0; }); const gone = o.pts.filter((q) => q.s).length, n = o.pts.find((q) => !q.s); if (gone === 2) { home(o, o.pts[0].x, o.pts[0].y); return; } o.x = n.x; o.y = n.y; if (!gone) { o.t = 0; return; } if (!(o.t > 0)) o.t = 9 + 4 * (o.miss || 0); else if ((o.t -= dt) <= 0) { o.t = 0; const i = o.pts.findIndex((q) => q.s), f = qFoe('bramble', o.pts[i], 5); o.miss = (o.miss || 0) + 1; f.hp *= .4; o.mobs[i] = f; toast('정예 부활 · 동시에 처치 필요'); beep('boss'); } },
+    race(o, dt) { const [a, b] = o.pts; o.x = a.x; o.y = a.y; for (const k of [0, 1]) o.pts[k].s = on(S.players[k], o.pts[k].x, o.pts[k].y, 44) ? 1 : 0; if (a.s && b.s) { if (!o.prog) beep('pick'); o.prog += dt; if (o.prog >= 1) home(o, a.x, a.y); } else o.prog = 0; }
   };
   function aimBall(o) { const p = S.players[o.by]; let q = { x: p.x, y: p.y }; for (let i = 0; i < 8; i++) { const a = rand(0, TAU), d = rand(60, 105 + o.on * 6); q = stay({ x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d }); if (dist(q, p) > 45) break; } o.gx = q.x; o.gy = q.y; }
   function updateQuest(dt) {
     updatePlace(dt); const o = S.quest; if (!o) { if (S.done < need() && (S.questWait -= dt) <= 0) startQuest(S.again || missions()[S.leg][S.done]); return; }
+    if (o.by !== o.was || o.on > (o.top || 0)) { if (o.was === undefined || o.on > (o.top || 0) || !['pass', 'heavy'].includes(o.type)) o.idle = 0; o.was = o.by; o.top = Math.max(o.top || 0, o.on); }
+    if ((o.idle = (o.idle || 0) + dt) > 120 && !['collect', 'carry', 'rescue', 'survive', 'duck'].includes(o.type)) { S.fails = 9; again('시간 초과'); return; } // 2분 동안 나아가지 못하면 쉬운 퀘스트로
     Q_TICK[o.type](o, dt);
   }
   /* 지역 전용 장치: 경복궁 북, 제주도 바람 발판 */
@@ -1335,7 +1357,7 @@
   function questMarks() { // 화살표와 작은 지도에 찍을 곳
     const o = S.quest; if (!o) return []; const at = (x, y, text = '퀘스트') => ({ x, y, text }); switch (o.type) {
       case 'hunt': case 'survive': return []; case 'rescue': case 'nests': case 'twins': return o.pts.filter((q) => !q.s).map((q) => at(q.x, q.y)); case 'beat': return [at((o.x + o.gx) / 2, o.y)];
-      case 'race': return o.pts.map((q, i) => at(q.x, q.y, S.online ? '목표' : nameOf(i))).filter((_, i) => !S.online || i === ME()); case 'decoy': { const m = [at(o.x, o.y, '자물쇠'), at(o.gx, o.gy, '미끼')]; return S.online ? [m[ME() === o.by ? 0 : 1]] : m; }
+      case 'race': return o.pts.map((q, i) => at(q.x, q.y, S.online ? '내 자리' : nameOf(i))).filter((_, i) => !S.online || i === ME()); case 'decoy': { const m = [at(o.x, o.y, S.online ? '내 자리' : nameOf(o.by)), at(o.gx, o.gy, S.online ? '내 자리' : nameOf(1 - o.by))]; return S.online ? [m[ME() === o.by ? 0 : 1]] : m; }
       case 'carry': case 'duck': case 'deliver': case 'heavy': return [o.by >= 0 ? at(o.gx, o.gy) : at(o.x, o.y)]; default: return [at(o.x, o.y)];
     }
   }
@@ -1618,7 +1640,7 @@
       $('jointFill').style.transform = `scaleX(${S.gauge / 100})`; $('jointBox').classList.toggle('ready', S.gauge >= 100);
       const jt = S.gauge >= 100 ? JOINTS[hintMove()].how : S.near ? '빛줄 연결 · 합동기 충전 중' : '빛줄 끊김 · 가까이 가면 연결'; if ($('jointText').textContent !== jt) $('jointText').textContent = jt;
     }
-    const t = questLine(); $('questBox').classList.toggle('hidden', !t); $('questBox').classList.toggle('open', !!S.gate); if (t) { if ($('questBox').textContent !== t) $('questBox').textContent = t; }
+    questBoxDraw();
     if (S.boss) $('bossName').textContent = S.boss.name;
     if (S.boss) $('bossFill').style.transform = `scaleX(${clamp(S.boss.hp / S.boss.maxHp, 0, 1)})`;
   }
@@ -2192,6 +2214,7 @@
       const k = p.hp / p.maxHp, q = spot(p.x, 0, p.y + 36); meter(q, 38 * z, 4 * z, k, k < .3 ? '#ef7f68' : S.duo ? PLAYER_COLORS[i] : '#ffbd59');
       if (S.online && i !== ME()) label(nameOf(i), spot(p.x, 74, p.y), 13, '#fff3dc');
     });
+    for (const q of questMarks()) if (q.text !== '퀘스트') label(q.text, spot(q.x, 0, q.y + 58), 14, '#ffe08a');
     if (S.duo && S.gauge >= 100 && S.mode === 'playing' && S.players.every((p) => !p.down)) {
       const [a, b] = S.players.map((p) => spot(p.x, 4, p.y)), m = hintMove(), u = performance.now() / 700 % 1, d = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
       const chev = (x, y, ang, k) => { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.globalAlpha = k; ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 5; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(-5, -9); ctx.lineTo(5, 0); ctx.lineTo(-5, 9); ctx.stroke(); ctx.restore(); };
