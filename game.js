@@ -14,7 +14,7 @@
   const clock = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const TEST = new URLSearchParams(location.search).has('test');
   const PLAYER_COLORS = ['#ffc15a', '#8fd0ff'];
-  const VER = 6; // 두 기기의 게임 버전이 같아야 함께 할 수 있음
+  const VER = 7; // 두 기기의 게임 버전이 같아야 함께 할 수 있음
 
   /* ───────── 한 판의 흐름과 난이도 ───────── */
   const PACE = .8; // 적이 세지는 빠르기
@@ -35,48 +35,117 @@
   };
   const mapOf = (id) => (Object.hasOwn(MAPS, id) ? id : 'hangang'), here = () => MAPS[S.map], isMap = (id) => S.map === id;
   const TIDE = 12, shore = () => 2090 - 130 * clamp(Math.min(S.windFor, TIDE - S.windFor) / 1.6, 0, 1); // 제주 물가
-  const inWater = (o) => (isMap('hangang') ? o.y < -264 && o.y > -450 : isMap('busan') ? o.y < -268 : isMap('jeju') ? o.y > shore() : false);
+  const inWater = (o) => (isMap('hangang') ? (o.y < -264 && o.y > -450) || !!(S.land && S.land.river && S.land.river(o.x, o.y) < 0 && !S.land.decks.some((g) => segDist(g, o.x, o.y) < g.w)) : isMap('busan') ? o.y < -268 || (S.land && o.y > 380 && o.x * S.land.flip > seaEdge() + 24 && !S.land.nodes.some((c) => c.isle && dist(c, o) < c.r + 6)) : isMap('jeju') ? o.y > shore() : false);
   const WALLS = [[-215, -95, .5], [215, -95, -.5], [-235, 125, -.45], [235, 125, .45]].map(([x, y, a]) => ({ x, y, a, r: 62 })); // 제주 돌담
   const DRUMS = [{ x: -195, y: 45 }, { x: 195, y: 45 }], FIRE = { x: 0, y: 185, r: 85 }, ICE = [{ x: -250, y: 60, r: 105 }, { x: 255, y: -60, r: 95 }];
-  const onIce = (p) => isMap('snow') && ICE.some((c) => Math.hypot(p.x - c.x, (p.y - c.y) * 1.2) < c.r);
+  const onIce = (p) => isMap('snow') && (kindAt(p) === 'ice' || ICE.some((c) => Math.hypot(p.x - c.x, (p.y - c.y) * 1.2) < c.r));
   /* ───────── 여행: 지역마다 길 그물이 있고, 퀘스트를 깨면 북쪽 광장의 포털이 열림 ───────── */
   const TRIP = ['hangang', 'myeong', 'palace', 'snow', 'busan', 'jeju', 'forest'], LAST = TRIP.length - 1, GATE = { x: 0, y: -160 }, ROAD = 64, PLAZA = 360;
-  const MISSION = { hangang: ['collect', 'duck'], myeong: ['carry', 'plates'], palace: ['plates', 'collect'], snow: ['duck', 'carry'], busan: ['collect', 'plates'], jeju: ['carry', 'duck'], forest: ['plates', 'collect'] };
+  const MISSION = 2; // 지역마다 퀘스트 두 개
   const GUARD = [2, 4, LAST]; // 문지기가 있는 지역
   const PATHS = { hangang: '#d9c7a0', myeong: '#a79f98', palace: '#b09c74', snow: '#c3d3df', busan: '#c9a978', jeju: '#d6c193', forest: '#b99f70' };
   const FENCE = { hangang: '#5f9a58', myeong: '#4b5262', palace: '#c2b08e', snow: '#f6fafd', busan: '#8db56f', jeju: '#5b5e63', forest: '#3f7a54' };
-  const need = () => MISSION[S.map].length, threat = () => S.leg * 48 + Math.min(120, S.legT) * .5 + Math.max(0, S.legT - 120) * .12;
-  function makeLand(seed, top) {
+  const need = () => MISSION, threat = () => S.leg * 48 + Math.min(120, S.legT) * .5 + Math.max(0, S.legT - 120) * .12;
+  const PZ = 99, nodeGap = (c, x, y) => (c.hw ? Math.max(Math.abs(x - c.x) - c.hw, Math.abs(y - c.y) - c.hh) : Math.hypot(x - c.x, y - c.y) - c.r), shut = (o) => (o.door || 0) > (S.doors || 0);
+  const RW = 95, riverX = (y) => 130 * Math.sin(y / 260);
+  /* 지역마다 길 모양이 완전히 다름. f: 좌우 뒤집기, r: 난수 */
+  const PLANS = {
+    hangang({ node, link, r, L, P }) { // 강을 따라 길게 이어진 두 강변길과 다리
+      const Y = [740, 1130, 1520, 1910], side = [-1, 1].map((s) => Y.map((y) => node(riverX(y) + s * 250, y, 106)));
+      for (const k of [0, 1]) for (let i = 0; i < 3; i++) link(side[k][i], side[k][i + 1], { kind: 'bike', via: [.25, .5, .75].map((u) => { const y = Y[i] + (Y[i + 1] - Y[i]) * u; return [riverX(y) + (k ? 250 : -250), y]; }) });
+      const rows = [0, 1, 2, 3].sort(() => r() - .5).slice(0, 2); for (const i of rows) link(side[0][i], side[1][i], { kind: 'bridge', w: 46, via: [] });
+      let n = 0; for (const i of [0, 1, 2, 3, 4, 5, 6, 7].sort(() => r() - .5)) { if (n++ > 4) break; const k = i % 2, y = Y[i >> 1], c = side[k][i >> 1]; link(c, node(c.x * L.flip + (k ? 1 : -1) * (330 + r() * 60), y + (r() - .5) * 150, 112), { w: 52 }); }
+      link(side[0][0], P, { via: [[-250, 470]], end: [-110, 250] }); link(side[1][0], P, { kind: 'bridge', w: 56, via: [[262, 590], [235, 380]], end: [150, 250] });
+      L.river = (x, y) => { x *= L.flip; return Math.min(y > 470 ? Math.abs(x - riverX(y)) - RW : 999, x > riverX(470) ? Math.abs(y - 470) - RW : Math.hypot(x - riverX(470), y - 470) - RW); };
+      L.view = { x: 250 * L.flip, y: 480 }; return side[Math.floor(r() * 2)][3];
+    },
+    myeong({ node, link, r, L, P, trim }) { // 바둑판 골목
+      const X = [-600, -200, 200, 600], Y = [620, 1050, 1480, 1910], g = Y.map((y) => X.map((x) => node(x, y, 104))); L.X = X; L.Y = Y;
+      const e = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { if (i < 3) e.push([g[j][i], g[j][i + 1]]); if (j < 3) e.push([g[j][i], g[j + 1][i]]); }
+      for (const [a, b] of trim(e, 7)) link(a, b, { w: 52, via: [] }); const d = Math.floor(r() * 4); link(g[0][d], P, { w: 56, via: [] }); link(g[0][(d + 2) % 4], P, { w: 56, via: [] });
+      L.fenceOff = true; L.view = { x: 0, y: -60 }; return g[3][Math.floor(r() * 4)];
+    },
+    palace({ node, link, r, L, P }) { // 문을 차례로 지나는 일직선
+      L.fenceOff = true; L.drums = []; L.walls = []; const start = node(0, 2070, 108), C = [[1710, 0], [1220, 1], [730, 2]]; let prev = start;
+      for (const [y, door] of C) {
+        const c = node(0, y, 150, { hw: 430, hh: 190, door, court: true }), a = node(-270, y - 50, 112, { door, flat: true }), b = node(270, y - 50, 112, { door, flat: true }); link(a, c, { none: true }); link(b, c, { none: true });
+        link(prev, c, { w: 50, door, kind: 'gate', via: [], span: [y + 300, y + 130] }); L.walls.push({ y: y + 245, door }); prev = c; if (door < 2) L.drums.push({ door: door + 1, x: 190, y: y + 60 });
+        if (door === 1) { const q = node(-700, y, 108, { door, pond: true }); link(a, q, { w: 40, door, kind: 'bridge', via: [] }); L.pond = q; }
+      }
+      link(prev, P, { w: 60, door: 2, kind: 'gate', via: [], span: [600, 300] }); L.walls.push({ y: 485, door: 0 }); L.view = { x: 0, y: -250 }; return start;
+    },
+    snow({ node, link, L, P, trim }) { // 갈라졌다 모이는 슬로프
+      const n = [[0, 1930], [-400, 1600], [400, 1600], [-690, 1240], [0, 1250], [690, 1240], [-400, 890], [400, 890], [0, 610]].map(([x, y]) => node(x, y, 108)), E = [[0, 1], [0, 2], [1, 3], [1, 4], [2, 4], [2, 5], [3, 6], [4, 6], [4, 7], [5, 7], [6, 8], [7, 8]].map(([a, b]) => [n[a], n[b]]);
+      for (const [a, b] of trim(E, 2)) { const ax = a.x * L.flip, bx = b.x * L.flip, dx = bx - ax, dy = b.y - a.y, d = Math.hypot(dx, dy), k = 46; link(a, b, { kind: 'ice', w: 78, via: [[ax + dx * .28 - dy / d * k, a.y + dy * .28 + dx / d * k], [ax + dx * .72 + dy / d * k, a.y + dy * .72 - dx / d * k]] }); }
+      link(n[8], P, { kind: 'ice', w: 84, via: [] }); L.hill = 74; L.view = { x: 690 * L.flip, y: 760 }; return n[0];
+    },
+    busan({ node, link, L, P }) { // 벽 없는 모래사장과 모래섬
+      const beach = node(-220, 1200, 300, { hw: 560, hh: 760, plain: true }), g = [560, 1010, 1460, 1850].map((y) => [-620, -230, 160].map((x) => node(x, y, 112, { flat: true })));
+      g.forEach((row, j) => row.forEach((c, i) => { if (i < 2) link(c, row[i + 1], { none: true }); if (j < 3) link(c, g[j + 1][i], { none: true }); })); link(g[0][1], beach, { none: true });
+      [[1, 780], [2, 1230], [3, 1680]].forEach(([j, y]) => link(g[j][2], node(690, y, 106, { isle: true }), { kind: 'tide', w: 58, via: [[330, y + 40]] }));
+      link(g[0][1], P, { w: 190, via: [[-60, 420]], end: [0, 240] }); L.fenceOff = true; L.beach = beach; L.view = { x: 640 * L.flip, y: 1230 }; return g[3][1];
+    },
+    jeju({ node, link, r, L, P }) { // 분화구를 도는 고리 길
+      const C = L.C = { x: 0, y: 1210 }, R = L.R = 550, ring = Array.from({ length: 8 }, (_, k) => { const a = Math.PI / 2 + k / 8 * TAU; return node(C.x + Math.cos(a) * R, C.y + Math.sin(a) * R, 104); }), cut = [1, 2, 5, 6][Math.floor(r() * 4)];
+      ring.forEach((c, k) => { if (k === cut) return; link(c, ring[(k + 1) % 8], { w: 62, via: [1, 2].map((i) => { const a = Math.PI / 2 + (k + i / 3) / 8 * TAU; return [Math.cos(a) * R, C.y + Math.sin(a) * R]; }) }); });
+      const lake = node(0, C.y, 190, { crater: true }), odd = [1, 3, 5, 7].sort(() => r() - .5); for (const k of odd.slice(0, 2)) link(ring[k], lake, { w: 54, via: [] }); link(ring[4], P, { w: 66, via: [[40, 480]] });
+      L.pads = [{ x: 0, y: C.y - 60, tx: 0, ty: C.y - R + 30 }, { x: 62 * L.flip, y: C.y + R - 30, tx: 0, ty: C.y + 90 }]; L.view = { x: 0, y: C.y }; return ring[0];
+    },
+    forest({ node, link, L, P }) { // 큰 나무로 말려드는 소용돌이
+      const at = (u) => { const a = Math.PI / 2 + u * TAU * 1.45, q = 1180 - 690 * u; return [Math.cos(a) * q, Math.sin(a) * q]; }, N = 10, n = Array.from({ length: N + 1 }, (_, i) => node(...at(i / N), 104));
+      for (let i = 0; i < N; i++) link(n[i], n[i + 1], { kind: 'glow', w: 62, via: [.25, .5, .75].map((k) => at((i + k) / N)) }); const e = at(1); link(n[N], P, { kind: 'glow', via: [], end: [e[0] * .55, e[1] * .55] });
+      link(n[2], n[9], { w: 44, via: [] }); L.tree = { x: 0, y: -425 }; L.view = { x: 0, y: -420 }; return n[0];
+    }
+  };
+  function makeLand(seed, top, id = S.map) {
     let s = seed | 0; const r = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    const nodes = [], links = [], segs = [], X = [-720, -240, 240, 720], Y = [640, 1060, 1480, 1900], joined = (a, b) => links.some((l) => (l[0] === a && l[1] === b) || (l[0] === b && l[1] === a));
-    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) nodes.push({ id: nodes.length, x: X[i] + (r() - .5) * 120, y: Y[j] + (r() - .5) * (j === 3 ? 30 : 100), r: 104 + r() * 34 });
-    const around = (n) => [n % 4 ? n - 1 : -1, n % 4 < 3 ? n + 1 : -1, n - 4, n + 4].filter((k) => k >= 0 && k < 16);
-    const start = 12 + Math.floor(r() * 4), seen = new Set([start]), stack = [start]; // 갈림길과 막다른 길
-    while (stack.length) { const n = stack[stack.length - 1], next = around(n).filter((k) => !seen.has(k)); if (!next.length) { stack.pop(); continue; } const k = next[Math.floor(r() * next.length)]; seen.add(k); links.push([n, k]); stack.push(k); }
-    for (let k = 0, t = 0; k < 3 && t < 40; t++) { const a = Math.floor(r() * 16), o = around(a), b = o[Math.floor(r() * o.length)]; if (!joined(a, b)) { links.push([a, b]); k++; } }
-    const door = Math.floor(r() * 4); nodes.push({ id: 16, x: 0, y: 0, r: PLAZA }); links.push([door, 16]); if (r() < .5) links.push([(door + 2) % 4, 16]);
-    links.forEach(([a, b], id) => { const p = nodes[a], q = b === 16 ? { x: p.x * .26, y: 215 } : nodes[b], d = Math.hypot(q.x - p.x, q.y - p.y) || 1, w = (r() - .5) * 130, m = { x: (p.x + q.x) / 2 - (q.y - p.y) / d * w, y: (p.y + q.y) / 2 + (q.x - p.x) / d * w }; segs.push({ a: p, b: m, id }, { a: m, b: q, id }); });
-    const land = { nodes, links, segs, start: nodes[start], fence: [], huts: [], posts: [] }, cells = new Set();
-    const post = (x, y) => { const key = `${Math.round(x / 27)},${Math.round(y / 27)}`; if (y < top + 70 || cells.has(key) || gapAt(land, x, y) < 15) return; cells.add(key); land.fence.push({ x, y, k: r() }); };
-    for (const g of segs) { const dx = g.b.x - g.a.x, dy = g.b.y - g.a.y, d = Math.hypot(dx, dy) || 1, n = Math.ceil(d / 30); for (let i = 0; i <= n; i++) for (const e of [-1, 1]) post(g.a.x + dx * i / n - dy / d * (ROAD + 19) * e, g.a.y + dy * i / n + dx / d * (ROAD + 19) * e); }
-    for (const c of nodes) { const n = Math.ceil(TAU * c.r / 30); for (let i = 0; i < n; i++) { const a = i / n * TAU; post(c.x + Math.cos(a) * (c.r + 19), c.y + Math.sin(a) * (c.r + 19)); } }
-    for (const c of nodes.slice(0, 16)) { land.posts.push({ id: c.id, x: c.x - c.r * .72, y: c.y - c.r * .62 }); for (const a of [-1.57, -2.4, -.75]) { const x = c.x + Math.cos(a) * (c.r + 62), y = c.y + Math.sin(a) * (c.r + 62); if (r() < .7 && gapAt(land, x, y) > 42) { land.huts.push({ x, y, k: c.id }); break; } } }
-    return land;
+    const L = { id, flip: r() < .5 ? -1 : 1, nodes: [], links: [], segs: [], fence: [], huts: [], posts: [] }, P = { id: PZ, x: 0, y: 0, r: PLAZA };
+    const node = (x, y, rad, o) => { const c = { id: L.nodes.length, x: x * L.flip, y, r: rad, ...o }; L.nodes.push(c); return c; };
+    const link = (a, b, o = {}) => {
+      const k = L.links.length, pts = [a, ...(o.via || []).map(([x, y]) => ({ x: x * L.flip, y })), b === P ? (o.end ? { x: o.end[0] * L.flip, y: o.end[1] } : { x: a.x * .26, y: 215 }) : b]; if (o.span) { pts[0] = { x: 0, y: o.span[0] }; pts[1] = { x: 0, y: o.span[1] }; }
+      if (pts.length === 2) pts.splice(1, 0, { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }); L.links.push({ a: a.id, b: b.id, pts, door: o.door, none: o.none, len: pts.reduce((n, p, i) => (i ? n + dist(p, pts[i - 1]) : 0), 0) + (o.span ? 300 : 0) });
+      if (!o.none) for (let i = 1; i < pts.length; i++) L.segs.push({ a: pts[i - 1], b: pts[i], id: k, w: o.w || ROAD, kind: o.kind, door: o.door });
+    };
+    const trim = (edges, n) => { // 이어진 상태를 지키면서 몇 군데를 막아 갈림길을 만듦
+      let keep = [...edges]; const whole = (list) => { const seen = new Set([list[0][0]]); for (let i = 0; i < 20; i++) for (const [a, b] of list) if (seen.has(a) !== seen.has(b)) { seen.add(a); seen.add(b); } return seen.size; }, all = whole(edges);
+      for (const e of [...edges].sort(() => r() - .5)) { if (!n) break; const less = keep.filter((x) => x !== e); if (whole(less) === all) { keep = less; n--; } } return keep;
+    };
+    L.start = PLANS[id]({ node, link, r, L, P, trim }); L.nodes.push(P); L.byId = new Map(L.nodes.map((c) => [c.id, c])); const xs = L.nodes.flatMap((c) => [c.x - (c.hw || c.r), c.x + (c.hw || c.r)]), ys = L.nodes.flatMap((c) => [c.y - (c.hh || c.r), c.y + (c.hh || c.r)]); L.box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    L.decks = L.segs.filter((g) => g.kind === 'bridge'); const cells = new Set(), gap = (x, y) => gapAt(L, x, y, false, true), no = (x, y) => L.river && L.river(x, y) < 26 && Math.min(...L.decks.map((g) => segDist(g, x, y))) > 90;
+    const post = (x, y) => { const key = `${Math.round(x / 27)},${Math.round(y / 27)}`; if (y < top + 70 || cells.has(key) || gap(x, y) < 15 || no(x, y)) return; cells.add(key); L.fence.push({ x, y, k: r() }); };
+    if (!L.fenceOff) for (const g of L.segs) { if (g.kind === 'bridge') continue; const dx = g.b.x - g.a.x, dy = g.b.y - g.a.y, d = Math.hypot(dx, dy) || 1, n = Math.ceil(d / 30); for (let i = 0; i <= n; i++) for (const e of [-1, 1]) post(g.a.x + dx * i / n - dy / d * (g.w + 19) * e, g.a.y + dy * i / n + dx / d * (g.w + 19) * e); }
+    for (const c of L.nodes) if (!L.fenceOff || c === P) { const n = Math.ceil(TAU * c.r / 30); for (let i = 0; i < n; i++) { const a = i / n * TAU; post(c.x + Math.cos(a) * (c.r + 19), c.y + Math.sin(a) * (c.r + 19)); } }
+    for (const c of L.nodes) { if (c === P || c.plain || c.court) continue; L.posts.push({ id: c.id, x: c.x - c.r * .72, y: c.y - c.r * .62 }); if (!L.fenceOff) for (const a of [-1.57, -2.4, -.75]) { const x = c.x + Math.cos(a) * (c.r + 62), y = c.y + Math.sin(a) * (c.r + 62); if (r() < .7 && gap(x, y) > 42 && !(L.river && L.river(x, y) < 40)) { L.huts.push({ x, y, k: c.id }); break; } } }
+    return L;
   }
-  function gapAt(land, x, y, road) { // 길 밖으로 나간 거리. 0보다 작으면 길 위
+  const segAt = (g, x, y) => { const vx = g.b.x - g.a.x, vy = g.b.y - g.a.y, u = clamp(((x - g.a.x) * vx + (y - g.a.y) * vy) / (vx * vx + vy * vy || 1), 0, 1); return { x: g.a.x + vx * u, y: g.a.y + vy * u }; };
+  const segDist = (g, x, y) => { const q = segAt(g, x, y); return Math.hypot(x - q.x, y - q.y); };
+  function gapAt(land, x, y, road, all) { // 길 밖으로 나간 거리. 0보다 작으면 길 위
     if (!land) return Math.hypot(x, y) - 330; let best = Infinity;
-    for (const c of land.nodes) { if (road && c.id === 16) continue; const d = Math.hypot(x - c.x, y - c.y) - c.r; if (d < best) best = d; }
-    for (const g of land.segs) { const vx = g.b.x - g.a.x, vy = g.b.y - g.a.y, u = clamp(((x - g.a.x) * vx + (y - g.a.y) * vy) / (vx * vx + vy * vy || 1), 0, 1), d = Math.hypot(x - g.a.x - vx * u, y - g.a.y - vy * u) - ROAD; if (d < best) best = d; }
+    for (const c of land.nodes) { if ((road && c.id === PZ) || (!all && shut(c))) continue; const d = nodeGap(c, x, y); if (d < best) best = d; }
+    for (const g of land.segs) { if (!all && shut(g)) continue; const d = segDist(g, x, y) - g.w; if (d < best) best = d; }
     return best;
+  }
+  function kindAt(p) { // 밟고 있는 길의 종류
+    const L = S.land; if (!L) return ''; for (const g of L.segs) if (g.kind && segDist(g, p.x, p.y) < g.w) return L.nodes.some((c) => !c.plain && nodeGap(c, p.x, p.y) < -20) ? '' : g.kind; return '';
+  }
+  function rise(x, y) { // 길 밖 언덕의 높이
+    const L = S.land; if (!L || y < 380) return 0; if (L.hill) return clamp((gapAt(L, x, y, false, true) - 24) * .42, 0, L.hill);
+    if (L.C) { const d = Math.hypot(x - L.C.x, y - L.C.y); if (d > L.R - 60 || d < 195) return 0; return Math.min(Math.max(0, gapAt(L, x, y, false, true) - 14) * .6, 78 * Math.sin((d - 195) / (L.R - 255) * Math.PI)); } return 0;
   }
   function stay(p) { // 길 밖으로는 못 나감
     if (S.land) {
-      let best = Infinity, cx = 0, cy = 0;
-      for (const c of S.land.nodes) { const d = Math.hypot(p.x - c.x, p.y - c.y) - c.r; if (d < best) { best = d; cx = c.x; cy = c.y; } }
-      for (const g of S.land.segs) { const vx = g.b.x - g.a.x, vy = g.b.y - g.a.y, u = clamp(((p.x - g.a.x) * vx + (p.y - g.a.y) * vy) / (vx * vx + vy * vy || 1), 0, 1), x = g.a.x + vx * u, y = g.a.y + vy * u, d = Math.hypot(p.x - x, p.y - y) - ROAD; if (d < best) { best = d; cx = x; cy = y; } }
-      if (best > 0) { const d = Math.hypot(p.x - cx, p.y - cy) || 1; p.x -= (p.x - cx) / d * best; p.y -= (p.y - cy) / d * best; }
+      let best = Infinity, cx = 0, cy = 0, rad = 0;
+      for (const c of S.land.nodes) { if (shut(c)) continue; const d = nodeGap(c, p.x, p.y); if (d < best) { best = d; if (c.hw) { cx = clamp(p.x, c.x - c.hw, c.x + c.hw); cy = clamp(p.y, c.y - c.hh, c.y + c.hh); rad = 0; } else { cx = c.x; cy = c.y; rad = c.r; } } }
+      for (const g of S.land.segs) { if (shut(g)) continue; const q = segAt(g, p.x, p.y), d = Math.hypot(p.x - q.x, p.y - q.y) - g.w; if (d < best) { best = d; cx = q.x; cy = q.y; rad = g.w; } }
+      if (best > 0) { const d = Math.hypot(p.x - cx, p.y - cy) || 1; p.x = cx + (p.x - cx) / d * rad; p.y = cy + (p.y - cy) / d * rad; }
     }
-    p.y = Math.max(here().top, p.y);
+    p.y = Math.max(here().top, p.y); return p;
+  }
+  function route(a, b) { // 길을 따라가는 가장 짧은 경로. b가 없으면 거리표
+    const L = S.land, D = new Map([[a.id, 0]]), from = new Map(), left = new Set(L.nodes.map((c) => c.id));
+    for (;;) { let n = null, bd = Infinity; for (const i of left) if (D.has(i) && D.get(i) < bd) { bd = D.get(i); n = i; } if (n === null) break; left.delete(n); for (const l of L.links) { if (shut(l) || (l.a !== n && l.b !== n)) continue; const m = l.a === n ? l.b : l.a, c = L.byId.get(m); if (shut(c)) continue; if (bd + l.len < (D.get(m) ?? Infinity)) { D.set(m, bd + l.len); from.set(m, [n, l]); } } }
+    if (!b) return D; const pts = [], nodes = [b]; let n = b.id; while (n !== a.id && from.has(n)) { const [m, l] = from.get(n); pts.unshift(...(l.a === m ? l.pts : [...l.pts].reverse())); nodes.unshift(L.byId.get(m)); n = m; } return { len: D.get(b.id) ?? Infinity, pts, nodes };
   }
   const diffOf = (id) => (Object.hasOwn(DIFF, id) ? id : 'normal');
 
@@ -113,7 +182,7 @@
     online: false, names: null, remote: { x: 0, y: 0 }, ev: [], round: 0, run: 0, uid: 0, raf: 0,
     forest: null, freeze: 0, lures: [], shot: null, want: null, ropeWait: 0,
     diff: 'normal', D: DIFF.normal, zones: [], later: [], slowmo: 0, revives: 0, warned: 0,
-    map: 'hangang', leg: 0, seed: 1, land: null, seen: new Set(), legT: 0, done: 0, gate: 0, inGate: 0, warp: 0, saved: false, quest: null, questWait: 0, windFor: 0, windA: 0, windWait: 0, px: 0, py: 0
+    map: 'hangang', leg: 0, seed: 1, land: null, seen: new Set(), legT: 0, done: 0, doors: 0, again: null, gate: 0, inGate: 0, warp: 0, saved: false, quest: null, questWait: 0, windFor: 0, windA: 0, windWait: 0, px: 0, py: 0
   };
   const N = { role: null, peer: null, conn: null, mate: null, code: '', ready: false, invite: '', error: '', token: '' };
   const ME = () => (N.role === 'guest' ? 1 : 0);
@@ -149,6 +218,50 @@
       o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + d);
     } catch (_) { /* 소리는 없어도 진행 */ }
   }
+
+  /* 지역별 배경 소리: 파일 없이 바로 만들어 냄. 노는 동안만 작게 들림 */
+  const AIR = { // [거르기 종류, 높이, 크기, 일렁이는 빠르기, 일렁이는 폭]
+    hangang: ['lowpass', 520, .020, .16, .35], myeong: ['bandpass', 420, .020, .5, .2], palace: ['bandpass', 300, .016, .09, .5], snow: ['bandpass', 780, .022, .12, .65],
+    busan: ['lowpass', 900, .034, .13, .85], jeju: ['bandpass', 560, .028, .19, .6], forest: ['lowpass', 300, .014, .08, .3]
+  };
+  const CALL = { // 가끔 들리는 소리: [쉬는 초, 모양, 크기, 음 묶음들. 음은 시작, 높이, 끝 높이, 길이]
+    hangang: [5, 'sine', .010, [[0, 2300, 2900, .09], [.14, 2600, 2200, .1]], [[0, 2800, 2400, .07], [.1, 2800, 2400, .07], [.2, 2900, 3200, .1]]],
+    myeong: [4, 'triangle', .010, [[0, 784, 784, .3], [.18, 1047, 1047, .45]], [[0, 659, 659, .22], [.14, 784, 784, .22], [.28, 988, 988, .4]]],
+    palace: [4, 'triangle', .020, [[0, 294, 290, 1.1], [.5, 392, 388, 1.2]], [[0, 440, 435, 1], [.35, 392, 388, 1], [.9, 294, 290, 1.4]], [[0, 220, 218, 1.5]]],
+    snow: [6, 'sine', .007, [[0, 1568, 1568, .9], [.22, 2093, 2093, 1.1]], [[0, 1760, 1760, 1]]],
+    busan: [7, 'sine', .010, [[0, 1250, 850, .26], [.34, 1300, 820, .3]], [[0, 1150, 780, .32]]],
+    jeju: [6, 'sine', .009, [[0, 1900, 2500, .14], [.2, 2500, 1700, .2]], [[0, 1046, 1040, .5], [.3, 1318, 1310, .6]]],
+    forest: [1.6, 'triangle', .006, [0, .06, .12, .18].map((t) => [t, 4100, 4050, .035]), [0, .07, .14].map((t) => [t, 3700, 3650, .04])]
+  };
+  let air = null;
+  function airStop() { if (!air) return; const a = air; air = null; const t = audio.currentTime; a.out.gain.cancelScheduledValues(t); a.out.gain.setTargetAtTime(0, t, .25); setTimeout(() => { a.src.stop(); a.lfo.stop(); a.out.disconnect(); }, 1500); }
+  function airCall(out, calls) {
+    const [, type, vol, ...sets] = calls;
+    for (const [at, f, e, d] of pick(sets)) {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + .02 + at;
+      o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(e, t + d);
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + Math.min(.02, d / 3)); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + d + .02);
+    }
+  }
+  function airTick() {
+    try {
+      const id = save.sound && (!TEST || window.__air) && !document.hidden && S.mode === 'playing' && S.players.length ? S.map : '';
+      if (air && air.id !== id) airStop();
+      if (!id) return;
+      const Ctor = window.AudioContext || window.webkitAudioContext; if (!Ctor) return;
+      audio = audio || new Ctor(); if (audio.state !== 'running') { audio.resume(); return; }
+      if (!air) {
+        const [type, hz, vol, rate, sway] = AIR[id], n = audio.sampleRate * 4, t = audio.currentTime;
+        if (!airTick.buf) { const b = airTick.buf = audio.createBuffer(1, n, audio.sampleRate), q = b.getChannelData(0), fade = audio.sampleRate / 4 | 0; let v = 0; for (let i = 0; i < n; i++) { v = v * .94 + (Math.random() * 2 - 1) * .34; q[i] = v; } for (let i = 0; i < fade; i++) { const u = i / fade; q[n - fade + i] = q[n - fade + i] * (1 - u) + q[i] * u; } airTick.from = fade / audio.sampleRate; }
+        const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(), lfo = audio.createOscillator(), amt = audio.createGain(), out = audio.createGain();
+        src.buffer = airTick.buf; src.loop = true; src.loopStart = airTick.from; src.loopEnd = 4; f.type = type; f.frequency.value = hz; f.Q.value = .7; g.gain.value = vol; lfo.frequency.value = rate; amt.gain.value = vol * sway;
+        out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(1, t, .8); src.connect(f); f.connect(g); g.connect(out); out.connect(audio.destination); lfo.connect(amt); amt.connect(g.gain); src.start(t); lfo.start(t);
+        air = { id, src, lfo, out, next: t + 1.5 };
+      } else if (audio.currentTime > air.next) { air.next = audio.currentTime + CALL[id][0] * (.6 + Math.random() * .9); airCall(air.out, CALL[id]); }
+    } catch (_) { /* 소리는 없어도 진행 */ }
+  }
+  setInterval(airTick, 400);
 
   /* ───────── 입력: 키보드(한글 입력 상태에서도 동작) · 패드 · 터치 ───────── */
   const keys = new Set();
@@ -237,12 +350,14 @@
 
   /* ───────── 3D 도구 ───────── */
   const T3 = window.THREE;
-  const GEO = T3 ? { ball: new T3.SphereGeometry(1, 18, 13), tiny: new T3.SphereGeometry(1, 8, 6), cone: new T3.ConeGeometry(1, 1, 12), tube: new T3.CylinderGeometry(1, 1, 1, 9), gem: new T3.OctahedronGeometry(1) } : null;
+  const GEO = T3 ? { ball: new T3.SphereGeometry(1, 18, 13), tiny: new T3.SphereGeometry(1, 8, 6), cone: new T3.ConeGeometry(1, 1, 12), tube: new T3.CylinderGeometry(1, 1, 1, 9), gem: new T3.OctahedronGeometry(1), mid: new T3.SphereGeometry(1, 12, 8), low: new T3.SphereGeometry(1, 6, 4), leaf: new T3.SphereGeometry(1, 7, 5) } : null;
+  let lean = false; // 배경을 만들 때만 켬: 작은 공 모양을 면이 적은 것으로 바꿔 휴대폰 부담을 줄임
   const v3 = (x, y, z) => new T3.Vector3(x, y, z);
   // 여러 덩어리를 색이 칠해진 하나의 모양으로 합침 (휴대폰에서 가볍게)
   function fuse(parts) {
     const pos = [], nor = [], col = [], c = new T3.Color(), m = new T3.Matrix4();
-    for (const [geo, color, at, size, rot] of parts) {
+    for (const [full, color, at, size, rot] of parts) {
+      const geo = lean && full === GEO.tiny ? GEO.low : lean && full === GEO.ball && Math.max(...size) < 45 ? GEO.mid : full;
       const q = rot && rot.isQuaternion ? rot : new T3.Quaternion().setFromEuler(new T3.Euler(...(rot || [0, 0, 0])));
       const g = geo.index ? geo.toNonIndexed() : geo.clone();
       g.applyMatrix4(m.compose(v3(...at), q, v3(...size))); c.set(color);
@@ -425,7 +540,7 @@
   }
 
   /* ───────── 온라인: 방장 기기가 계산하고, 짝 기기는 조작을 보내고 결과를 받음 ───────── */
-  const KINDS = ['mote', 'runner', 'bramble', 'spitter', 'thief', 'bomb', 'shaman', 'crab', 'twin'], SHOTS = ['malti', 'husky', 'poodle', 'foe', 'blade'];
+  const KINDS = ['mote', 'runner', 'bramble', 'spitter', 'thief', 'bomb', 'shaman', 'crab', 'twin', 'nest'], SHOTS = ['malti', 'husky', 'poodle', 'foe', 'blade'];
   const roomId = (code) => `little-keepers-duo-${code}`;
   const isGuest = () => S.online && N.role === 'guest';
   const emit = (e) => { if (S.online && N.role === 'host' && S.ev.length < 70) S.ev.push(e); };
@@ -516,11 +631,11 @@
   /* 방장 → 짝: 움직임 묶음 */
   function snapshot() {
     const q = Math.round, d = (n) => Math.round(n * 100) / 100, b = S.boss, e = S.ev; S.ev = [];
-    return { k: 's', t: d(S.time), h: [S.kills, S.level, d(S.xp / S.nextXp), q(S.gauge), S.near ? 1 : 0, q(S.shake), S.bossStage, S.forest.wave, S.forest.houses, S.forest.trees, S.forest.lamps, S.forest.lit, S.revives, d(S.slowmo), d(S.windFor), d(S.windA), S.leg, d(S.legT), S.done, S.gate, d(S.inGate)], e,
-      u: S.quest ? [QKINDS.indexOf(S.quest.type), 0, q(S.quest.x), q(S.quest.y), q(S.quest.gx), q(S.quest.gy), S.quest.by, d(S.quest.prog), S.quest.on] : 0,
+    return { k: 's', t: d(S.time), h: [S.kills, S.level, d(S.xp / S.nextXp), q(S.gauge), S.near ? 1 : 0, q(S.shake), S.bossStage, S.forest.wave, S.forest.houses, S.forest.trees, S.forest.lamps, S.forest.lit, S.revives, d(S.slowmo), d(S.windFor), d(S.windA), S.leg, d(S.legT), S.done, S.gate, d(S.inGate), S.doors], e,
+      u: S.quest ? [QKINDS.indexOf(S.quest.type), d(S.quest.t || 0), q(S.quest.x), q(S.quest.y), q(S.quest.gx), q(S.quest.gy), S.quest.by, d(S.quest.prog), S.quest.on, ...S.quest.pts.flatMap((c) => [q(c.x), q(c.y), c.s])] : 0,
       z: S.zones.flatMap((z) => [z.uid, ZONES.indexOf(z.type), q(z.x), q(z.y), d(z.life), d(z.a), q(z.r)]),
       l: S.lures.flatMap((l) => [l.uid, 0, q(l.x), q(l.y), d(l.life)]),
-      p: S.players.map((p) => [q(p.x), q(p.y), d(p.hp), d(p.maxHp), p.down ? 1 : 0, d(p.revive), d(p.safe), p.flash > 0 ? 1 : 0, d(p.yaw), q(p.range), p.extra, q(p.speed), d(p.cadence), d(p.moving || 0), d(p.cd[1]), p.roll > 0 ? 2 : p.dash > 0 ? 1 : 0, d(p.cd[0]), d(p.cd[2]), d(p.cd[3]), q(p.shield), p.counter > 0 ? 1 : 0, WEAPONS.indexOf(p.wp), p.up[1] + 1 + (p.up[2] + 1) * 4 + (p.up[3] + 1) * 16, d(p.big), p.fl]), j: S.moves,
+      p: S.players.map((p) => [q(p.x), q(p.y), d(p.hp), d(p.maxHp), p.down ? 1 : 0, d(p.revive), d(p.safe), p.flash > 0 ? 1 : 0, d(p.yaw), q(p.range), p.extra, q(p.speed), d(p.cadence), d(p.moving || 0), d(p.cd[1]), p.fly ? 3 : p.roll > 0 ? 2 : p.dash > 0 ? 1 : 0, d(p.cd[0]), d(p.cd[2]), d(p.cd[3]), q(p.shield), p.counter > 0 ? 1 : 0, WEAPONS.indexOf(p.wp), p.up[1] + 1 + (p.up[2] + 1) * 4 + (p.up[3] + 1) * 16, d(p.big), p.fl]), j: S.moves,
       f: S.foes.flatMap((f) => [f.id, KINDS.indexOf(f.kind), q(f.x), q(f.y), q(f.hp / f.maxHp * 100), (f.hit > 0 ? 1 : 0) + (f.ice > 0 ? 2 : 0) + (f.burn > 0 ? 4 : 0) + (f.bub > 0 ? 8 : 0) + (f.mad > 0 ? 16 : 0) + (f.elite ? 32 : 0) + (f.sp > 0 ? 64 : 0), q(f.h || 0)]),
       s: S.shots.slice(-110).flatMap((s) => [s.uid, SHOTS.indexOf(s.foe ? 'foe' : s.id), q(s.x), q(s.y), q(s.vx), q(s.vy)]),
       g: S.gems.filter((g) => dist(g, S.players[1]) < 1000).slice(-200).flatMap((g) => [g.uid, g.heart ? 2 : g.xp > 1 ? 1 : 0, q(g.x), q(g.y)]),
@@ -535,11 +650,11 @@
     if (!S.players.length) return;
     if (S.mode !== 'playing' || linking()) { S.mode = 'playing'; show(null); run(); }
     if (m.h[16] !== S.leg) enterLeg(m.h[16]);
-    [S.legT, S.done, S.gate, S.inGate] = m.h.slice(17); S.time = m.t; [S.kills, S.level, S.xp, S.gauge] = m.h; S.nextXp = 1; S.near = !!m.h[4]; S.shake = Math.max(S.shake, m.h[5] - 1); S.bossStage = m.h[6];
+    [S.legT, S.done, S.gate, S.inGate, S.doors] = m.h.slice(17); S.time = m.t; [S.kills, S.level, S.xp, S.gauge] = m.h; S.nextXp = 1; S.near = !!m.h[4]; S.shake = Math.max(S.shake, m.h[5] - 1); S.bossStage = m.h[6];
     m.p.forEach((a, i) => { const p = S.players[i]; [p.tx, p.ty, p.hp, p.maxHp] = a; p.down = !!a[4]; p.revive = a[5]; p.safe = a[6]; if (a[7]) p.flash = .12; p.range = a[9]; p.extra = a[10]; p.speed = a[11]; p.cadence = a[12]; p.cd = [a[16], a[14], a[17], a[18]]; p.dash = a[15]; p.shield = a[19]; p.counter = a[20]; p.wp = WEAPONS[a[21]] || 'range'; p.up = [-1, (a[22] & 3) - 1, (a[22] >> 2 & 3) - 1, (a[22] >> 4 & 3) - 1]; p.big = a[23]; p.fl = a[24]; if (i !== ME() || p.dash) { p.yawTo = a[8]; p.moving = a[13]; } });
     S.foes = follow(S.foes, m.f, 7, (a, i) => ({ kind: KINDS[a[i + 1]], ...FOE_LOOK[KINDS[a[i + 1]]], maxHp: 100, phase: rand(0, 7), hit: 0, born: performance.now() }), (o, a, i) => { o.hp = a[i + 4]; const z = a[i + 5]; if (z & 1) o.hit = .12; o.ice = z & 2 ? .2 : 0; o.burn = z & 4 ? .2 : 0; o.bub = z & 8 ? .2 : 0; o.mad = z & 16 ? .2 : 0; o.elite = !!(z & 32); o.sp = z & 64 ? 1 : 0; if (o.h > 0 && !a[i + 6]) o.land = .16; o.h = a[i + 6]; });
     S.moves = m.j; S.revives = m.h[12]; S.slowmo = m.h[13]; S.windFor = m.h[14]; S.windA = m.h[15];
-    if (m.u) { const o = S.quest || { x: m.u[2], y: m.u[3] }; [, o.life, o.tx, o.ty, o.gx, o.gy, o.by, o.prog, o.on] = m.u; o.type = QKINDS[m.u[0]]; if (Math.hypot(o.tx - o.x, o.ty - o.y) > 200) { o.x = o.tx; o.y = o.ty; } S.quest = o; } else S.quest = null;
+    if (m.u) { const o = S.quest || { x: m.u[2], y: m.u[3] }; [, o.t, o.tx, o.ty, o.gx, o.gy, o.by, o.prog, o.on] = m.u; o.pts = []; for (let i = 9; i < m.u.length; i += 3) o.pts.push({ x: m.u[i], y: m.u[i + 1], s: m.u[i + 2] }); if (o.type !== QKINDS[m.u[0]]) { o.type = QKINDS[m.u[0]]; o.x = o.tx; o.y = o.ty; } if (Math.hypot(o.tx - o.x, o.ty - o.y) > 200) { o.x = o.tx; o.y = o.ty; } S.quest = o; } else S.quest = null;
     S.zones = follow(S.zones, m.z || [], 7, (a, i) => ({ type: ZONES[a[i + 1]] }), (o, a, i) => { o.life = a[i + 4]; o.a = a[i + 5]; o.r = a[i + 6]; });
     S.lures = follow(S.lures, m.l || [], 5, () => ({}), (o, a, i) => { o.life = a[i + 4]; });
     [S.forest.wave, S.forest.houses, S.forest.trees, S.forest.lamps, S.forest.lit] = m.h.slice(7, 12);
@@ -637,9 +752,9 @@
   /* ───────── 지역 이동 ───────── */
   function enterLeg(n) {
     if (n && S.leg !== n) $('guide').classList.add('hidden');
-    Object.assign(S, { leg: n, map: TRIP[n], seen: new Set(), legT: 0, done: 0, gate: 0, inGate: 0, warp: 2.4, quest: null, questWait: 3, boss: null, bossStage: 0, foes: [], shots: [], gems: [], bits: [], rings: [], notes: [], zones: [], lures: [], later: [], forest: newForest(), windFor: 0, windA: 0, windWait: 14, spawn: 3, near: false, nearFor: 0, ropeWait: 0, slowmo: 0, swings: [], pair: newPair() });
+    Object.assign(S, { leg: n, map: TRIP[n], seen: new Set(), legT: 0, done: 0, doors: 0, again: null, gate: 0, inGate: 0, warp: 2.8, quest: null, questWait: 3, boss: null, bossStage: 0, foes: [], shots: [], gems: [], bits: [], rings: [], notes: [], zones: [], lures: [], later: [], forest: newForest(), windFor: 0, windA: 0, windWait: 14, spawn: 3, near: false, nearFor: 0, ropeWait: 0, slowmo: 0, swings: [], pair: newPair() });
     S.land = makeLand(S.seed * 31 + n, here().top); const c = S.land.start; S.seen.add(c.id); $('bossHud').classList.add('hidden');
-    S.players.forEach((p, i) => { Object.assign(p, { x: c.x + (S.duo ? (i ? 45 : -45) : 0), y: c.y + 20, yaw: Math.PI, yawTo: Math.PI, vx: 0, vy: 0, roll: 0, dash: 0, trail: 0, pred: 0, safe: 3.2 }); p.tx = p.x; p.ty = p.y; });
+    S.players.forEach((p, i) => { Object.assign(p, { x: c.x + (S.duo ? (i ? 45 : -45) : 0), y: c.y + 20, yaw: Math.PI, yawTo: Math.PI, vx: 0, vy: 0, roll: 0, dash: 0, trail: 0, pred: 0, fly: null, lift: 0, safe: 3.6 }); p.tx = p.x; p.ty = p.y; });
     S.cam.x = c.x; S.cam.y = c.y;
   }
   function travel() {
@@ -659,14 +774,14 @@
   function lookAround() { // 지나간 길은 지도에 남고, 처음 가 본 곳에는 보상
     if (!S.land || (S.lookIn = (S.lookIn || 0) - 1) > 0) return; S.lookIn = 6;
     for (const p of S.players) {
-      for (const c of S.land.nodes) if (!S.seen.has(c.id) && dist(p, c) < c.r + 10) {
-        S.seen.add(c.id); if (isGuest() || c.id === 16) continue; note(c.x, c.y - 40, '새로운 장소 발견', 1.6); beep('up'); ring(c.x, c.y, c.r, .6, '#ffe08a');
+      for (const c of S.land.nodes) if (!S.seen.has(c.id) && !c.plain && nodeGap(c, p.x, p.y) < (c.hw ? -20 : 10)) {
+        S.seen.add(c.id); if (isGuest() || c.id === PZ || c.court) continue; note(c.x, c.y - 40, '새로운 장소 발견', 1.6); beep('up'); ring(c.x, c.y, c.r, .6, '#ffe08a');
         for (let i = 0; i < 5; i++) gem(c.x + rand(-60, 60), c.y + rand(-60, 60), 1 + Math.floor(S.leg / 2)); if (Math.random() < .4) S.gems.push({ uid: ++S.uid, x: c.x, y: c.y, heart: true, phase: 0 });
       }
       for (const g of S.land.segs) { const k = 'r' + g.id; if (S.seen.has(k)) continue; if (onSeg(p, g)) S.seen.add(k); }
     }
   }
-  const onSeg = (p, g) => { const vx = g.b.x - g.a.x, vy = g.b.y - g.a.y, u = ((p.x - g.a.x) * vx + (p.y - g.a.y) * vy) / (vx * vx + vy * vy || 1); return u > .3 && u < .7 && Math.hypot(p.x - g.a.x - vx * u, p.y - g.a.y - vy * u) < ROAD; };
+  const onSeg = (p, g) => { const vx = g.b.x - g.a.x, vy = g.b.y - g.a.y, u = ((p.x - g.a.x) * vx + (p.y - g.a.y) * vy) / (vx * vx + vy * vy || 1); return u > .3 && u < .7 && Math.hypot(p.x - g.a.x - vx * u, p.y - g.a.y - vy * u) < g.w; };
   function toast(text) {
     emit(['t', text]);
     $('toast').textContent = text; $('toast').classList.remove('hidden'); S.toast = 2.6; }
@@ -677,7 +792,7 @@
 
   /* ───────── 적 ───────── */
   const FOE_LOOK = { mote: { r: 12, color: '#e0796b', dark: '#8f4452' }, runner: { r: 10, color: '#eab04e', dark: '#8b5734' }, bramble: { r: 19, color: '#9a8fd6', dark: '#4c4270' }, spitter: { r: 14, color: '#5fb3a1', dark: '#24584f' },
-    thief: { r: 13, color: '#8f8a9c', dark: '#3f3b4d' }, bomb: { r: 13, color: '#f59a36', dark: '#7a4a1c' }, shaman: { r: 15, color: '#5d9bd0', dark: '#2b4a78' }, crab: { r: 17, color: '#e8705a', dark: '#c9a070' }, twin: { r: 14, color: '#f3f8fc', dark: '#5b7fa8' } };
+    thief: { r: 13, color: '#8f8a9c', dark: '#3f3b4d' }, bomb: { r: 13, color: '#f59a36', dark: '#7a4a1c' }, shaman: { r: 15, color: '#5d9bd0', dark: '#2b4a78' }, crab: { r: 17, color: '#e8705a', dark: '#c9a070' }, nest: { r: 22, color: '#8a5a3c', dark: '#5b3a2a' }, twin: { r: 14, color: '#f3f8fc', dark: '#5b7fa8' } };
   const bossLook = (b, final) => Object.assign(b, { final, r: final ? 46 : 33, reach: final ? 150 : 112, color: final ? '#b85c50' : '#c98560', dark: final ? '#5b2c3b' : '#6f4236', name: here().bosses[+final] });
   const edgePoint = (extra) => edgeAt(extra);
   function edgeAt(extra = 30) {
@@ -698,7 +813,7 @@
     if (t > 60 && roll > .9) kind = 'spitter';
     if (S.legT > (S.leg ? 20 : 45) && Math.random() < .075 && S.foes.filter((f) => f.kind === here().foe).length < 6) kind = here().foe; if (force) kind = force;
     const base = {
-      thief: { hp: 44 + t * .3, speed: 104, damage: 5, xp: 4 }, bomb: { hp: 34 + t * .25, speed: 72, damage: 17, xp: 3 }, shaman: { hp: 74 + t * .5, speed: 46, damage: 8, xp: 5 }, crab: { hp: 62 + t * .5, speed: 44, damage: 13, xp: 4 }, twin: { hp: 52 + t * .35, speed: 58, damage: 11, xp: 3 },
+      thief: { hp: 44 + t * .3, speed: 104, damage: 5, xp: 4 }, bomb: { hp: 34 + t * .25, speed: 72, damage: 17, xp: 3 }, shaman: { hp: 74 + t * .5, speed: 46, damage: 8, xp: 5 }, crab: { hp: 62 + t * .5, speed: 44, damage: 13, xp: 4 }, nest: { hp: 60 + t * .5, speed: 0, damage: 0, xp: 5 }, twin: { hp: 52 + t * .35, speed: 58, damage: 11, xp: 3 },
       mote: { hp: 22 + t * .2, speed: 50 + Math.min(26, t * .12), damage: 9, xp: 1 },
       runner: { hp: 15 + t * .14, speed: 92 + Math.min(28, t * .11), damage: 7, xp: 1 },
       bramble: { hp: 78 + t * .6, speed: 36 + Math.min(15, t * .07), damage: 16, xp: 4 },
@@ -713,6 +828,7 @@
   function faceUp(f, dt) { if (f.kind !== 'crab') return; const p = nearestPlayer(f); if (!p) return; const to = Math.atan2(p.x - f.x, p.y - f.y); if (f.face === undefined) f.face = to; const d = Math.atan2(Math.sin(to - f.face), Math.cos(to - f.face)); f.face += clamp(d, -1.1 * dt, 1.1 * dt); }
   function boom(f, all) { ring(f.x, f.y, 100, .35, '#ffb347', true); burst(f.x, f.y, '#ff9a3d', 16, 240); S.shake = Math.max(S.shake, 5); beep('hit'); const n = area(f.x, f.y, 100, (o) => { if (o !== f) { hurt(o, pow(70, 8), f.by); react(o, 'wind', f, 1); } }); if (S.mode !== 'playing') return; if (all) for (const p of S.players) if (dist(p, f) < 100) { strike(p, f.damage); if (S.mode !== 'playing') return; } moment(n * 4, `폭탄 ${n}마리 적중`, f.x, f.y); }
   function special(f, p, d, ux, uy, dt) { // true면 이번 움직임을 스스로 끝냄
+    if (f.kind === 'nest' || f.q === 2) return true;
     if (f.kind === 'bomb') { if (f.sp > 0) { f.sp -= dt; if (f.sp <= 0) { f.dead = true; S.kills++; boom(f, true); } return true; } if (d < 62) { f.sp = .95; note(f.x, f.y - 24, '폭발 주의', .8); } return false; }
     if (f.kind === 'thief') { // 경험치를 훔쳐 달아남. 잡으면 두 배로 돌려받음
       if (f.sp > 0) { f.x -= ux * f.speed * 1.12 * dt; f.y -= uy * f.speed * 1.12 * dt; if (d > 640) { f.dead = true; toast('경험치 도난'); } return true; }
@@ -739,7 +855,7 @@
     if (owner) amount *= (owner.counter > 0 ? 2 : 1) * (owner.cheer > 0 ? owner.cheerX || 1.4 : 1) * (owner.rel.includes('rage') ? 1 + 1.2 * (1 - owner.hp / owner.maxHp) : 1) * (S.near && owner.rel.includes('twin') ? 1.8 : 1); if (owner && owner.own.reach >= 2) foe.slow = .8;
     if (foe.kind === 'crab' && owner && foe.face !== undefined && !(foe.stun > 0 || foe.ice > 0 || foe.bub > 0 || foe.h > 0)) { const a = Math.atan2(owner.x - foe.x, owner.y - foe.y) - foe.face; if (Math.cos(a) > .3) { amount *= .22; if (Math.random() < .25) note(foe.x, foe.y - 26, '방어', .5); } }
     foe.hp -= amount; foe.hit = .12; if (owner) foe.by = owner;
-    if (from && foe !== S.boss) { const d = dist(foe, from) || 1; foe.kx += (foe.x - from.x) / d * 55; foe.ky += (foe.y - from.y) / d * 55; }
+    if (from && foe !== S.boss) { const d = dist(foe, from) || 1; foe.kx += (foe.x - from.x) / d * 55; foe.ky += (foe.y - from.y) / d * 55; } if (foe.q) foe.hold = 0;
     if (foe.hp <= 0) defeat(foe);
   }
   function defeat(foe) {
@@ -996,7 +1112,7 @@
     else zone('guardian', { x, y }, a, { life: perfect ? 8 : 5, r: 185, dmg: power * .2, every: .3 });
     freeze(.12, 11); if (n) moment(n * 4 + 6, `${J.name} ${n}마리 적중`, x, y); note(x, y - 50, `${perfect ? '완벽! ' : ''}${J.name}`, 1.7);
   }
-  const can = (p, s) => !!p && !p.down && S.level >= UNLOCK[s] && p.cd[s] <= 0 && !(p.dash > 0) && !(p.roll > 0);
+  const can = (p, s) => !!p && !p.down && !p.fly && S.level >= UNLOCK[s] && p.cd[s] <= 0 && !(p.dash > 0) && !(p.roll > 0);
   function useSkill(i, s = 1) {
     if (S.mode !== 'playing') return; if (isGuest()) { send({ k: 'k', n: s }); const q = S.players[1]; if (s === 0 && can(q, 0) && !(q.pred > 0)) { const m = moveOf(1); q.rollAng = Math.hypot(m.x, m.y) > .15 ? Math.atan2(m.x, m.y) : q.yaw; q.yawTo = q.yaw = q.rollAng; q.pred = ROLL; q.predAt = performance.now(); q.cd[0] = 1.5; } return; }
     const p = S.players[i]; if (!can(p, s)) return; const def = skillOf(p, s);
@@ -1078,42 +1194,119 @@
   }
 
   /* ───────── 지역 퀘스트: 다 깨면 특별 카드와 포털 ───────── */
-  const QKINDS = ['carry', 'duck', 'plates', 'collect'], MANY = 3;
-  const questText = (o) => (o.type === 'carry' ? (o.by < 0 ? `${here().item} 찾기` : `${here().got} 광장까지 운반`)
-    : o.type === 'duck' ? (o.by < 0 ? '아기 오리 찾기' : '아기 오리 광장까지 호위')
-    : o.type === 'collect' ? `${here().things} 수집 ${o.on}/${MANY}`
-    : S.duo ? '발판 2개 동시에 밟기' : '발판 2개 밟기');
-  const questLine = () => (S.quest ? `퀘스트 ${S.done + 1}/${need()} · ${questText(S.quest)}` : S.gate ? `포털 개방 · ${S.duo ? '둘이 함께 ' : ''}광장 포털 입장` : S.boss ? `${S.boss.name} 처치` : S.done >= need() && GUARD.includes(S.leg) ? `광장에서 ${S.leg === LAST ? '최종 보스' : '문지기'} 처치` : '');
-  function questSpot(from) { // 안 가 본 곳을 먼저, 너무 가깝지 않게
-    const far = S.land.nodes.filter((c) => c.id < 16 && c !== S.land.start && dist(c, from) > 380 && S.players.every((p) => dist(p, c) > 260)), fresh = far.filter((c) => !S.seen.has(c.id)); return pick(fresh.length ? fresh : far.length ? far : S.land.nodes.slice(0, 16));
+  /* ───────── 퀘스트 20가지: 협동 8 + 일반 12 ───────── */
+  const COOP = ['heavy', 'bells', 'beat', 'pass', 'eyes', 'decoy', 'twins', 'race'], PLAIN = ['carry', 'collect', 'duck', 'deliver', 'rescue', 'elite', 'hunt', 'nests', 'thief', 'survive', 'run', 'guard'], QKINDS = [...PLAIN, ...COOP], MANY = 3;
+  const SURGE = { hunt: 2, survive: 1.7, guard: 1.5, decoy: 1.5 }, TILE = 40;
+  function missions() { // 여행 번호가 같으면 같은 목록. 한 여행에서 되도록 겹치지 않음
+    const key = [S.seed, S.duo, S.online].join(); if (missions.key === key) return missions.list; let s = (S.seed ^ 0x5bd1e995) >>> 0; const r = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }, mix = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    for (let i = 0; i < 5; i++) r(); const n = mix(PLAIN), c = S.duo ? mix(COOP.filter((k) => S.online || k !== 'eyes')) : [...n.slice(4), ...n.slice(0, 4)];
+    missions.key = key; return (missions.list = TRIP.map((_, i) => { const two = [n[i], S.duo ? c[i] : c[(i + 3) % 12]]; return r() < .5 ? two : two.reverse(); }));
   }
+  const left = (o) => (o.t > 0 ? ` · ${Math.ceil(o.t)}초` : ''), who = (i) => (S.online ? (i === ME() ? '내가' : `${nameOf(i)}`) : nameOf(i));
+  const Q_TEXT = {
+    carry: (o) => (o.by < 0 ? `${here().item} 찾기` : `${here().got} 광장까지 운반`), collect: (o) => `${here().things} 수집 ${o.on}/${MANY}`, duck: (o) => (o.by < 0 ? '아기 오리 찾기' : '아기 오리 광장까지 호위'),
+    deliver: (o) => (o.by < 0 ? '급한 배달 상자 찾기' : `표시된 곳까지 배달${left(o)}`), rescue: (o) => `길 잃은 강아지 구조 ${o.on}/3 · 옆에서 2초 대기`, elite: () => '정예 몬스터 처치', hunt: (o) => `제한 시간 처치 ${o.on}/${o.by}${left(o)}`, nests: (o) => `몬스터 둥지 파괴 ${o.on}/3`,
+    thief: () => '보물 도둑 추격 · 길목 차단', survive: (o) => `몰려오는 적 버티기${left(o)}`, run: (o) => `깃발 순서대로 통과 ${o.on}/${o.pts.length}${left(o)}`, guard: (o) => `등불 지키기 ${Math.round(o.prog * 100)}%${left(o)}`,
+    heavy: (o) => (o.by < 0 ? '큰 상자 양쪽에 한 명씩 서서 들기' : `간격 유지하며 함께 운반 · 충격 ${o.on}/3`), bells: (o) => `빛줄을 길게 당겨 종 울리기 ${o.pts.filter((q) => q.s).length}/6`, beat: (o) => `발판 동시에 밟기 ${o.on}/4 · 밟고 내려오기 반복`, pass: (o) => `공 주고받기 ${o.on}/5 · 떨어질 자리로 이동`,
+    eyes: (o) => (ME() === o.by ? `파트너 안내대로 발판 건너기 ${o.on}/5` : `안전한 발판을 말로 안내 ${o.on}/5`), decoy: (o) => `자물쇠 ${nameOf(o.by)} · 미끼 ${nameOf(1 - o.by)} (${o.on + 1}/2)`, twins: (o) => (o.t > 0 ? `남은 정예 바로 처치${left(o)}` : '쌍둥이 정예 동시에 처치'), race: () => '각자 표시된 곳에 동시에 도착'
+  };
+  const Q_DONE = { carry: '운반 완료', collect: '수집 완료', duck: '아기 오리 호위 완료', deliver: '배달 성공', rescue: '강아지 3마리 구조 완료', elite: '정예 처치', hunt: '제한 시간 처치 성공', nests: '둥지 모두 파괴', thief: '보물 도둑 검거', survive: '버티기 성공', run: '깃발 통과 완료', guard: '등불 방어 성공', heavy: '큰 상자 운반 완료', bells: '종 6개 연주 성공', beat: '박자 일치', pass: '5회 연속 패스 성공', eyes: '눈과 발 성공', decoy: '자물쇠 해제', twins: '쌍둥이 정예 처치', race: '동시 도착 성공' };
+  const questText = (o) => (COOP.includes(o.type) ? '협동 · ' : '') + Q_TEXT[o.type](o);
+  const questLine = () => (S.quest ? `퀘스트 ${S.done + 1}/${need()} · ${questText(S.quest)}` : S.gate ? `포털 개방 · ${S.duo ? '둘이 함께 ' : ''}광장 포털 입장` : S.boss ? `${S.boss.name} 처치` : S.done >= need() && GUARD.includes(S.leg) ? `광장에서 ${S.leg === LAST ? '최종 보스' : '문지기'} 처치` : '');
+  const spots = () => S.land.nodes.filter((c) => c.id !== PZ && !c.plain && !shut(c)), nodeOf = (p) => spots().reduce((a, c) => (dist(c, p) < dist(a, p) ? c : a));
+  function questSpot(from) { // 안 가 본 곳을 먼저, 너무 가깝지 않게
+    const ok = spots(), far = ok.filter((c) => c !== S.land.start && dist(c, from) > 380 && S.players.every((p) => dist(p, c) > 260)), fresh = far.filter((c) => !S.seen.has(c.id)); return pick(fresh.length ? fresh : far.length ? far : ok);
+  }
+  function away(from, lo, hi) { const D = route(from), ok = spots().filter((c) => c !== from && D.has(c.id)), fit = ok.filter((c) => D.get(c.id) > lo && D.get(c.id) < hi); const c = pick(fit.length ? fit : ok); return { c, len: D.get(c.id) }; }
+  function three(from) { const ok = spots().filter((c) => c !== S.land.start).sort(() => Math.random() - .5), out = []; for (const c of [...ok.filter((q) => dist(q, from) > 250), ...ok]) if (out.length < 3 && !out.includes(c)) out.push(c); return out.map((c) => ({ x: c.x, y: c.y, s: 0 })); }
+  function qFoe(kind, at, mul, o = {}) { if (S.foes.length > 120) S.foes.splice(0, 12); spawnFoe(kind); const f = S.foes[S.foes.length - 1]; if (!f.elite) { f.elite = true; f.r *= 1.4; } Object.assign(f, { x: at.x, y: at.y, q: 1, hold: 1, xp: 6 }, o); f.hp = f.maxHp = f.maxHp / (f.maxHp > 400 ? 3 : 1) * mul; return f; }
+  const along = (pts, n) => { const L = pts.reduce((a, p, i) => (i ? a + dist(p, pts[i - 1]) : 0), 0), out = []; for (let k = 0; k < n; k++) { let d = (k + .5) / n * L; for (let i = 1; i < pts.length; i++) { const l = dist(pts[i], pts[i - 1]); if (d <= l || i === pts.length - 1) { const u = l ? clamp(d / l, 0, 1) : 0, nx = -(pts[i].y - pts[i - 1].y) / (l || 1), ny = (pts[i].x - pts[i - 1].x) / (l || 1), e = (k % 2 ? 1 : -1) * 26; out.push(stay({ x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * u + nx * e, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * u + ny * e })); break; } d -= l; } } return out; };
   function startQuest(type) {
-    const c = questSpot(alive()[0] || S.cam), o = S.quest = { type, x: c.x, y: c.y, gx: 0, gy: 120, by: -1, prog: 0, on: 0 };
-    if (type === 'plates') { o.x = c.x - 62; o.gx = c.x + 62; o.gy = c.y; }
-    toast(`새 퀘스트: ${questText(o)}`); beep('level');
+    const c = questSpot(alive()[0] || S.cam), o = S.quest = { type, x: c.x, y: c.y, gx: 0, gy: 120, by: -1, prog: 0, on: 0, t: 0, pts: [], c };
+    if (type === 'deliver') { const q = away(c, 450, 1500); o.gx = q.c.x; o.gy = q.c.y; o.full = q.len / 120 + 12; }
+    else if (type === 'rescue' || type === 'nests') { o.pts = three(alive()[0] || c); o.x = o.pts[0].x; o.y = o.pts[0].y; if (type === 'nests') o.mobs = o.pts.map((q) => qFoe('nest', q, 5)); }
+    else if (type === 'elite') o.mobs = [qFoe('bramble', c, 8)];
+    else if (type === 'twins') { o.mobs = [-1, 1].map((s) => qFoe('bramble', { x: c.x + s * 55, y: c.y }, 5)); o.pts = [{ x: c.x - 55, y: c.y, s: 0 }, { x: c.x + 55, y: c.y, s: 0 }]; }
+    else if (type === 'hunt') o.by = S.duo ? 16 : 10; else if (type === 'survive') o.t = 30;
+    else if (type === 'thief') o.mobs = [qFoe('thief', c, 5, { q: 2, hold: 0 })];
+    else if (type === 'run') { const seen = new Set(), list = []; let n = c; while (n && list.length < 5) { seen.add(n.id); if (!n.court || !list.length) list.push(n); n = pick(S.land.links.filter((l) => !shut(l) && (l.a === n.id || l.b === n.id)).map((l) => S.land.byId.get(l.a === n.id ? l.b : l.a)).filter((q) => q.id !== PZ && !q.plain && !shut(q) && !seen.has(q.id))); } o.pts = list.map((q) => ({ x: q.x, y: q.y, s: 0 })); o.full = list.reduce((a, q, i) => (i ? a + dist(q, list[i - 1]) * 1.15 : 0), 0) / 135 + 7; }
+    else if (type === 'guard') o.prog = 1;
+    else if (type === 'heavy') { const q = away(c, 300, 850); o.gx = q.c.x; o.gy = q.c.y; }
+    else if (type === 'bells') { const q = away(c, 350, 900).c; o.pts = along(route(c, q).pts, 6).map((p) => ({ x: p.x, y: p.y, s: 0 })); o.x = o.pts[0].x; o.y = o.pts[0].y; }
+    else if (type === 'beat' || type === 'decoy') { o.x = c.x - 70; o.gx = c.x + 70; o.gy = c.y; if (type === 'decoy') o.by = Math.random() < .5 ? 0 : 1; }
+    else if (type === 'eyes') { const q = spots().sort((a, b) => b.r - a.r || Math.random() - .5)[0], big = spots().filter((n) => n.r >= 104), n = pick(big.filter((b) => dist(b, alive()[0]) > 260)) || q; o.x = n.x; o.y = n.y; o.by = Math.random() < .5 ? 0 : 1; let k = Math.floor(Math.random() * 3); for (let row = 0; row < 5; row++) { const was = k; if (row) k = clamp(k + pick([-1, 0, 1]), 0, 2); for (let i = 0; i < 3; i++) o.pts.push({ x: o.x + (i - 1) * TILE, y: o.y + 80 - row * TILE, s: i === k || i === was ? 1 : 0 }); } }
+    else if (type === 'race') { const lx = S.online ? 900 : Math.max(150, (W - 170) / (baseZoom() * .62)) * .8, ly = S.online ? 900 : Math.max(150, (H - 250) / (baseZoom() * .62)) * .8, mine = S.land.links.filter((l) => !shut(l) && (l.a === c.id || l.b === c.id)).map((l) => { const p = l.pts[l.pts.length >> 1]; return S.online ? S.land.byId.get(l.a === c.id ? l.b : l.a) : { x: p.x, y: p.y }; }).filter((q) => q.id !== PZ && !(q.y < 420 && Math.abs(q.x) < 300)).sort(() => Math.random() - .5); let two = null; for (const a of mine) for (const b of mine) if (!two && a !== b && dist(a, b) > 180 && Math.abs(a.x - b.x) < lx && Math.abs(a.y - b.y) < ly) two = [a, b]; const e = Math.min(lx / 2, c.r - 30); two = two || [{ x: c.x - e, y: c.y }, { x: c.x + e, y: c.y }]; o.pts = two.map((p) => { const q = stay({ x: p.x, y: p.y }); return { x: q.x, y: q.y, s: 0 }; }); }
+    toast(`${COOP.includes(type) ? '협동' : '새'} 퀘스트: ${Q_TEXT[type](o)}`); beep('level');
   }
   function endQuest() {
-    const o = S.quest; S.quest = null; S.done++; S.questWait = 2; S.stats.quests++; const all = S.done >= need(); S.forest.lit = Math.min(S.forest.lamps, S.forest.lit + 5); S.forest.houses++; S.forest.fresh = 1.2; emit(['w']); ring(o.gx, o.gy, 150, .6, '#ffe08a', true); burst(o.gx, o.gy, '#ffd24d', 24, 260); beep('joint');
+    const o = S.quest; S.quest = null; S.again = null; S.done++; S.questWait = 2; S.stats.quests++; const all = S.done >= need(); S.forest.lit = Math.min(S.forest.lamps, S.forest.lit + 5); S.forest.houses = Math.min(7, S.forest.houses + 1); S.forest.fresh = 1.2; emit(['w']); ring(o.gx, o.gy, 150, .6, '#ffe08a', true); burst(o.gx, o.gy, '#ffd24d', 24, 260); beep('joint');
     const gift = { 0: S.duo ? 'joint' : 'relic', 2: 'relic', 4: S.duo ? 'joint' : 'relic', 5: 'relic' }[S.leg]; if (all && gift) S.queue.push({ k: gift }); else for (const p of S.players) if (!p.down) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * .3);
-    toast(all ? '지역 퀘스트 모두 완료' : '퀘스트 완료 · 체력 회복'); moment(14, { carry: `${here().got} 운반 완료`, collect: `${here().things} ${MANY}개 수집 완료`, duck: '아기 오리 호위 완료', plates: '보물 상자 획득' }[o.type], o.gx, o.gy);
+    toast(all ? '지역 퀘스트 모두 완료' : `${Q_DONE[o.type]} · 체력 회복`); moment(COOP.includes(o.type) ? 20 : 14, Q_DONE[o.type], o.gx, o.gy);
   }
+  function again(text) { const o = S.quest; if (o.mobs) for (const f of o.mobs) f.dead = true; S.again = o.type; S.quest = null; S.questWait = 1.6; toast(`${text} · 다시 시작`); beep('down'); }
+  const on = (p, x, y, r = 40) => !!p && !p.down && !p.fly && Math.hypot(p.x - x, p.y - y) < r, home = (o, x, y) => { o.gx = x; o.gy = y; endQuest(); };
+  function held(o, r) { if (o.by >= 0 && S.players[o.by].down) o.by = -1; if (o.by < 0) { const p = alive().find((q) => dist(q, o) < 38); if (p) { o.by = p.i; beep('pick'); note(p.x, p.y - 40, '획득', 1); if (o.full && !(o.t > 0)) o.t = o.full; } } else { const p = S.players[o.by]; o.x = p.x; o.y = p.y; } if (o.by >= 0 && Math.hypot(o.x - o.gx, o.y - o.gy) < r) { endQuest(); return true; } return false; }
+  function steps(o, A, B, wait, win, miss) { // 둘이 각자 자리를 같은 순간에 밟기
+    const T = o.at = o.at || [-9, -9], was = o.in || [0, 0], now = [0, 1].map((k) => (k ? B : A).some((p) => on(S.players[p[0]], p[1], p[2])) ? 1 : 0); o.in = now;
+    for (const k of [0, 1]) if (now[k] && !was[k]) { T[k] = S.time; beep('pick'); ring(...((k ? B : A)[0].slice(1)), 46, .3, PLAYER_COLORS[k]); }
+    if (T[0] > 0 && T[1] > 0) { const ok = Math.abs(T[0] - T[1]) < wait; o.at = [-9, -9]; if (ok) win(); else miss(); } else for (const k of [0, 1]) if (T[k] > 0 && S.time - T[k] > wait) { T[k] = -9; miss(); }
+  }
+  const Q_TICK = {
+    carry: (o) => held(o, 56), deliver(o, dt) { if (held(o, 60)) return; if (o.t > 0 && (o.t -= dt) <= 0) again('시간 초과'); },
+    collect(o) { const p = alive().find((q) => dist(q, o) < 38); if (!p) return; o.on++; o.gx = o.x; o.gy = o.y; burst(o.x, o.y, '#ffd24d', 10, 160); beep('pick'); if (o.on >= MANY) { endQuest(); return; } const s = questSpot(o); o.x = s.x; o.y = s.y; toast(`${here().things} ${o.on}/${MANY} 획득`); },
+    duck(o, dt) { if (o.by >= 0 && S.players[o.by].down) o.by = -1; const p = nearestPlayer(o), d = p ? dist(p, o) : 999; if (o.by < 0 ? d < 60 : d < 170) { if (o.by < 0) { beep('up'); note(o.x, o.y - 20, '합류', 1); } o.by = p.i; } else o.by = -1; if (o.by >= 0 && d > 34) { const v = Math.min(d - 30, Math.max(200, p.speed * 1.08) * dt); o.x += (p.x - o.x) / d * v; o.y += (p.y - o.y) / d * v; } if (o.by >= 0 && Math.hypot(o.x - o.gx, o.y - o.gy) < 95) endQuest(); },
+    rescue(o, dt) { const q = o.pts.find((c) => !c.s && S.players.some((p) => on(p, c.x, c.y, 62))); if (!q) { o.prog = Math.max(0, o.prog - dt); return; } o.x = q.x; o.y = q.y; o.prog += dt / 2; if (o.prog < 1) return; o.prog = 0; q.s = 1; o.on++; burst(q.x, q.y, '#ffd24d', 14, 180); note(q.x, q.y - 30, '구조 완료', 1.2); beep('up'); const n = o.pts.find((c) => !c.s); if (n) { o.x = n.x; o.y = n.y; } else home(o, q.x, q.y); },
+    elite(o) { const f = o.mobs[0]; if (f.dead) { home(o, o.x, o.y); return; } o.x = f.x; o.y = f.y; },
+    hunt(o, dt) { if (o.k0 === undefined) o.k0 = S.kills; o.on = Math.min(o.by, S.kills - o.k0); const p = alive()[0]; if (p) { o.x = p.x; o.y = p.y; } if (o.on && !(o.t > 0)) o.t = 32; if (o.on >= o.by) { home(o, o.x, o.y); return; } if (o.t > 0 && (o.t -= dt) <= 0) again('시간 초과'); },
+    nests(o, dt) { o.on = 0; o.mobs.forEach((f, i) => { const q = o.pts[i]; if (f.dead) { q.s = 1; o.on++; return; } f.x = q.x; f.y = q.y; f.kx = f.ky = 0; if (S.players.some((p) => !p.down && dist(p, f) < 380) && (f.brood = (f.brood || 1) - dt) <= 0) { f.brood = 3.4; if (S.foes.length < 110) { spawnFoe('mote'); const m = S.foes[S.foes.length - 1]; m.x = f.x + rand(-30, 30); m.y = f.y + 30; } } }); const n = o.pts.find((q) => !q.s); if (n) { o.x = n.x; o.y = n.y; } else home(o, o.x, o.y); },
+    thief(o, dt) {
+      const f = o.mobs[0]; if (f.dead) { home(o, o.x, o.y); return; } o.x = f.x; o.y = f.y; if (f.stun > 0 || f.ice > 0 || f.bub > 0 || f.h > 0) return; const p = nearestPlayer(f), d = p ? dist(p, f) : 999; f.kx *= .6; f.ky *= .6; if (!(f.way && f.way.length) && d > 330) return;
+      if (!f.way || !f.way.length) { const n = f.at || o.c, L = S.land, next = L.links.filter((l) => !shut(l) && (l.a === n.id || l.b === n.id)).map((l) => ({ c: L.byId.get(l.a === n.id ? l.b : l.a), pts: l.a === n.id ? l.pts : [...l.pts].reverse() })).filter((q) => q.c.id !== PZ && !q.c.plain && !shut(q.c)).sort((a, b) => dist(b.c, p) - dist(a.c, p)), q = next.length > 1 && Math.random() < .2 ? next[1] : next[0]; if (!q) return; f.at = q.c; f.way = [...q.pts.slice(1, -1), { x: q.c.x, y: q.c.y }].map((e) => ({ x: e.x, y: e.y })); }
+      const e = f.way[0], g = dist(e, f) || 1, v = (d < 220 ? 172 : 128) * (f.slow > 0 ? .6 : 1) * dt; if (g < v + 6) f.way.shift(); else { f.x += (e.x - f.x) / g * v; f.y += (e.y - f.y) / g * v; }
+    },
+    survive(o, dt) { const p = alive()[0]; if (p) { o.x = p.x; o.y = p.y; } if ((o.t -= dt) <= 0) home(o, o.x, o.y); },
+    run(o, dt) { const q = o.pts[o.on]; o.x = q.x; o.y = q.y; if (S.players.some((p) => on(p, q.x, q.y, 52))) { q.s = 1; if (!o.on) o.t = o.full; o.on++; beep('pick'); ring(q.x, q.y, 70, .35, '#ffe08a'); if (o.on >= o.pts.length) { home(o, q.x, q.y); return; } } if (o.on && (o.t -= dt) <= 0) { o.on = 0; o.t = 0; for (const c of o.pts) c.s = 0; toast('시간 초과 · 첫 깃발부터 다시'); beep('down'); } },
+    guard(o, dt) { if (!(o.t > 0)) { if (S.players.some((p) => on(p, o.x, o.y, 150))) { o.t = 28; beep('boss'); toast('등불 점화 · 적이 등불로 집결'); } return; } o.t -= dt; const n = S.foes.filter((f) => !f.dead && dist(f, o) < f.r + 40).length; o.prog -= Math.min(6, n) * .035 * dt; if (o.prog <= 0) again('등불 꺼짐'); else if (o.t <= 0) home(o, o.x, o.y); },
+    heavy(o, dt) {
+      const [a, b] = S.players, ok = !a.down && !b.down, d = dist(a, b); if (o.by < 0) { const go = ok && dist(a, o) < 84 && dist(b, o) < 84 && d > 56 && (a.x - o.x) * (b.x - o.x) + (a.y - o.y) * (b.y - o.y) < 0; o.prog = clamp(o.prog + (go ? dt / .6 : -dt), 0, 1); if (o.prog >= 1) { o.by = 0; o.on = 0; o.prog = 0; o.hitAt = S.time; beep('up'); note(o.x, o.y - 50, '들기 성공 · 간격 유지', 1.2); } return; }
+      const drop = (t) => { o.by = -1; o.on = 0; o.prog = 0; note(o.x, o.y - 40, t, 1.2); S.shake = Math.max(S.shake, 5); beep('down'); }; if (!ok || d > 172 || d < 36) { drop(d < 36 ? '너무 가까움' : '놓침'); return; } o.x = (a.x + b.x) / 2; o.y = (a.y + b.y) / 2; if ((a.flash > .1 || b.flash > .1) && S.time - o.hitAt > .7) { o.hitAt = S.time; if (++o.on >= 3) { drop('충격으로 놓침'); return; } } if (Math.hypot(o.x - o.gx, o.y - o.gy) < 64) endQuest();
+    },
+    bells(o) { const [a, b] = S.players, got = o.pts.filter((q) => q.s).length; if (!S.near) { if (got) { for (const q of o.pts) q.s = 0; toast('빛줄 끊김 · 종 처음부터'); beep('down'); } } else if (dist(a, b) > 120) for (const q of o.pts) if (!q.s && segDist({ a, b }, q.x, q.y) < 22) { q.s = 1; beep('gem'); beep('pick'); ring(q.x, q.y, 60, .4, '#ffe08a'); } const n = o.pts.find((q) => !q.s); if (n) { o.x = n.x; o.y = n.y; } else home(o, o.x, o.y); },
+    beat(o) { const w = S.online ? .5 : .35; steps(o, [[0, o.x, o.y], [1, o.x, o.y]], [[0, o.gx, o.gy], [1, o.gx, o.gy]], w, () => { o.on++; o.prog = o.on / 4; note(o.c.x, o.c.y - 40, `박자 ${o.on}`, .8); beep('up'); if (o.on >= 4) home(o, o.c.x, o.c.y); }, () => { if (o.on) note(o.c.x, o.c.y - 40, '박자 엇갈림', .8); o.on = Math.max(0, o.on - 1); o.prog = o.on / 4; }); },
+    pass(o, dt) {
+      const P = S.players; if (o.by < 0) { o.wait = (o.wait ?? .5) - dt; if (o.wait > 0 || !P.every((p) => on(p, o.x, o.y, 170))) return; o.by = Math.random() < .5 ? 0 : 1; o.from = { x: o.x, y: o.y }; o.prog = 0; aimBall(o); return; }
+      o.prog += dt / (S.online ? 1.65 : 1.5 - o.on * .07); const u = Math.min(1, o.prog); o.x = o.from.x + (o.gx - o.from.x) * u; o.y = o.from.y + (o.gy - o.from.y) * u; if (o.prog < 1) return;
+      if (on(P[o.by], o.gx, o.gy, 52)) { o.on++; beep('pick'); burst(o.gx, o.gy, '#ffd24d', 8, 150); note(o.gx, o.gy - 40, `패스 ${o.on}`, .8); if (o.on >= 5) { endQuest(); return; } o.by = 1 - o.by; } else { note(o.gx, o.gy - 30, '놓침 · 처음부터', 1); beep('down'); o.on = 0; o.by = -1; o.wait = 1; o.prog = 0; o.x = o.c.x; o.y = o.c.y; return; }
+      o.from = { x: o.gx, y: o.gy }; o.prog = 0; aimBall(o);
+    },
+    eyes(o) { const p = S.players[o.by]; if (p.down) return; const row = Math.floor((o.y + 100 - p.y) / TILE), col = Math.floor((p.x - o.x) / TILE + 1.5); if (row < 0 || row > 4 || col < 0 || col > 2) { if (row < 0 && o.on < 5) o.on = 0; return; } const safe = o.pts[row * 3 + col].s; if (safe && row < o.on) return; if (safe && row === o.on) { o.on++; beep('gem'); if (o.on >= 5) home(o, p.x, p.y); return; } o.on = 0; burst(p.x, p.y, '#ff7a5c', 14, 200); note(p.x, p.y - 40, '함정 · 처음부터', 1); beep('down'); p.x = o.x; p.y = o.y + 100 + 26; p.vx = p.vy = 0; stay(p); },
+    decoy(o, dt) { const a = S.players[o.by], b = S.players[1 - o.by], ok = on(a, o.x, o.y, 44) && on(b, o.gx, o.gy, 44); o.prog = clamp(o.prog + (ok ? dt / 4.5 : -dt / 9), 0, 1); if (o.prog < 1) return; if (o.on) { home(o, o.x, o.y); return; } o.on = 1; o.prog = 0; o.by = 1 - o.by; beep('up'); ring(o.x, o.y, 90, .5, '#ffe08a'); toast('자물쇠 1개 해제 · 역할 교대'); },
+    twins(o, dt) { o.mobs.forEach((f, i) => { if (!f.dead) { o.pts[i].x = f.x; o.pts[i].y = f.y; } o.pts[i].s = f.dead ? 1 : 0; }); const gone = o.pts.filter((q) => q.s).length, n = o.pts.find((q) => !q.s); if (gone === 2) { home(o, o.pts[0].x, o.pts[0].y); return; } o.x = n.x; o.y = n.y; if (!gone) { o.t = 0; return; } if (!(o.t > 0)) o.t = 5; else if ((o.t -= dt) <= 0) { o.t = 0; const i = o.pts.findIndex((q) => q.s), f = qFoe('bramble', o.pts[i], 5); f.hp *= .5; o.mobs[i] = f; toast('정예 부활 · 동시에 처치 필요'); beep('boss'); } },
+    race(o) { const [a, b] = o.pts; o.x = a.x; o.y = a.y; for (const k of [0, 1]) o.pts[k].s = on(S.players[k], o.pts[k].x, o.pts[k].y, 44) ? 1 : 0; steps(o, [[0, a.x, a.y]], [[1, b.x, b.y]], 1, () => home(o, a.x, a.y), () => { toast('도착 시간 엇갈림 · 벗어났다가 다시'); beep('down'); }); }
+  };
+  function aimBall(o) { const p = S.players[o.by]; let q = { x: p.x, y: p.y }; for (let i = 0; i < 8; i++) { const a = rand(0, TAU), d = rand(60, 105 + o.on * 6); q = stay({ x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d }); if (dist(q, p) > 45) break; } o.gx = q.x; o.gy = q.y; }
   function updateQuest(dt) {
-    const o = S.quest; if (!o) { if (S.done < need() && (S.questWait -= dt) <= 0) startQuest(MISSION[S.map][S.done]); return; }
-    if (o.type === 'plates') {
-      const step = (x, y) => S.players.some((p) => !p.down && Math.hypot(p.x - x, p.y - y) < 36), a = step(o.x, o.y), b = step(o.gx, o.gy), was = o.on;
-      o.on = S.duo ? (a ? 1 : 0) + (b ? 2 : 0) : o.on | (a ? 1 : 0) | (b ? 2 : 0); if (o.on & ~was) beep('pick'); o.prog = o.on === 3 ? o.prog + dt / 1.5 : Math.max(0, o.prog - dt); if (o.prog >= 1) endQuest(); return;
-    }
-    if (o.type === 'collect') { const p = alive().find((q) => dist(q, o) < 38); if (p) { o.on++; o.gx = o.x; o.gy = o.y; burst(o.x, o.y, '#ffd24d', 10, 160); beep('pick'); if (o.on >= MANY) { endQuest(); return; } const s = questSpot(o); o.x = s.x; o.y = s.y; toast(`${here().things} ${o.on}/${MANY} 획득`); } return; }
-    if (o.by >= 0 && S.players[o.by].down) o.by = -1;
-    if (o.type === 'carry') {
-      if (o.by < 0) { const p = alive().find((q) => dist(q, o) < 36); if (p) { o.by = p.i; beep('pick'); note(p.x, p.y - 40, `${here().got} 획득`, 1); } } else { const p = S.players[o.by]; o.x = p.x; o.y = p.y; }
-    } else {
-      const p = nearestPlayer(o), d = p ? dist(p, o) : 999; if (o.by < 0 ? d < 60 : d < 170) { if (o.by < 0) { beep('up'); note(o.x, o.y - 20, '합류', 1); } o.by = p.i; } else o.by = -1;
-      if (o.by >= 0 && d > 34) { const v = Math.min(d - 30, Math.max(200, p.speed * 1.08) * dt); o.x += (p.x - o.x) / d * v; o.y += (p.y - o.y) / d * v; }
-    }
-    if (o.by >= 0 && Math.hypot(o.x - o.gx, o.y - o.gy) < (o.type === 'duck' ? 95 : 56)) endQuest();
+    updatePlace(dt); const o = S.quest; if (!o) { if (S.done < need() && (S.questWait -= dt) <= 0) startQuest(S.again || missions()[S.leg][S.done]); return; }
+    Q_TICK[o.type](o, dt);
   }
-  const tail = (p, m) => (isMap('hangang') && S.windFor > 0 ? 1 + .45 * Math.max(0, m.x * Math.sin(S.windA) + m.y * Math.cos(S.windA)) : isMap('jeju') && inWater(p) ? .68 : 1); // 꽃바람을 등지면 빠르고 물속은 느림
+  /* 지역 전용 장치: 경복궁 북, 제주도 바람 발판 */
+  function updatePlace(dt) {
+    const L = S.land; if (!L) return;
+    if (L.drums) { const d = L.drums[S.doors]; if (d) { d.hit = d.hit || [0, 0]; [-1, 1].forEach((s, k) => { const now = S.players.some((p) => on(p, d.x * s, d.y, 42)) ? 1 : 0; if (now && !d.hit[k]) beep('pick'); d.hit[k] = S.duo ? now : d.hit[k] || now; }); if (d.hit[0] && d.hit[1]) { S.doors++; for (const s of [-1, 1]) ring(d.x * s, d.y, 260, .7, '#ffd27d', true); beep('boss'); S.shake = Math.max(S.shake, 6); toast(`북소리에 ${['', '흥례문', '근정문'][S.doors]} 개방`); } else if (S.players.some((p) => p.y < d.y - 130) && (S.gateSay = (S.gateSay || 0) - dt) <= 0) { S.gateSay = 5; note(0, d.y - 200, S.duo ? '양쪽 북을 함께 밟아 문 개방' : '양쪽 북을 밟아 문 개방', 2.2); } } }
+    if (L.pads) for (const q of L.pads) {
+      const up = S.players.filter((p) => on(p, q.x, q.y, 46)), go = !S.duo || S.online ? up : up.length === alive().length ? up : []; if (!go.length) { q.t = 0; continue; } if ((q.t = (q.t || 0) + dt) < .6) continue; q.t = 0;
+      for (const p of go) { p.fly = { t: 0, x0: p.x, y0: p.y, x1: q.tx + (S.duo ? (p.i ? 32 : -32) : 0), y1: q.ty }; p.roll = p.dash = 0; } beep('joint'); ring(q.x, q.y, 120, .5, '#e8fbff', true); note(q.x, q.y - 30, '오름 바람 탑승', 1.2);
+    }
+  }
+  function soar(p, dt) { const f = p.fly; f.t += dt / 1.9; const u = Math.min(1, f.t), k = u * u * (3 - 2 * u); p.x = f.x0 + (f.x1 - f.x0) * k; p.y = f.y0 + (f.y1 - f.y0) * k; p.safe = Math.max(p.safe, .5); p.yawTo = Math.atan2(f.x1 - f.x0, f.y1 - f.y0); p.vx = p.vy = 0; turn(p, dt); if (u >= 1) { p.fly = null; stay(p); ring(p.x, p.y, 110, .4, '#e8fbff', true); area(p.x, p.y, 110, (e) => { hurt(e, pow(40, 8), p); react(e, 'wind', p, 1.2); }); } }
+  function questMarks() { // 화살표와 작은 지도에 찍을 곳
+    const o = S.quest; if (!o) return []; const at = (x, y, text = '퀘스트') => ({ x, y, text }); switch (o.type) {
+      case 'hunt': case 'survive': return []; case 'rescue': case 'nests': case 'twins': return o.pts.filter((q) => !q.s).map((q) => at(q.x, q.y)); case 'beat': return [at((o.x + o.gx) / 2, o.y)];
+      case 'race': return o.pts.map((q, i) => at(q.x, q.y, S.online ? '목표' : nameOf(i))).filter((_, i) => !S.online || i === ME()); case 'decoy': { const m = [at(o.x, o.y, '자물쇠'), at(o.gx, o.gy, '미끼')]; return S.online ? [m[ME() === o.by ? 0 : 1]] : m; }
+      case 'carry': case 'duck': case 'deliver': case 'heavy': return [o.by >= 0 ? at(o.gx, o.gy) : at(o.x, o.y)]; default: return [at(o.x, o.y)];
+    }
+  }
+  const tail = (p, m) => (isMap('hangang') && S.windFor > 0 ? 1 + .45 * Math.max(0, m.x * Math.sin(S.windA) + m.y * Math.cos(S.windA)) : inWater(p) ? .68 : 1) * ({ bike: 1.35, ice: S.near && S.players.every((q) => kindAt(q) === 'ice') ? 1.6 : 1.3 }[kindAt(p)] || 1) * (S.quest && S.quest.type === 'heavy' && S.quest.by >= 0 ? .72 : 1); // 꽃바람을 등지면 빠르고 물속은 느림
   function walk(p, m, dt) { // 두 기기가 똑같이 쓰는 걸음
     const v = p.speed * tail(p, m), k = onIce(p) ? Math.min(1, dt * 2.4) : 1; p.vx = (p.vx || 0) + (m.x * v - (p.vx || 0)) * k; p.vy = (p.vy || 0) + (m.y * v - (p.vy || 0)) * k; p.x += p.vx * dt; p.y += p.vy * dt; stay(p);
   }
@@ -1276,7 +1469,7 @@
     S.time += dt; S.legT += dt; S.shake = Math.max(0, S.shake - dt * 24); lookAround();
 
     for (const p of S.players) {
-      p.safe = Math.max(0, p.safe - dt); p.flash = Math.max(0, p.flash - dt); if (p.down) continue;
+      p.safe = Math.max(0, p.safe - dt); p.flash = Math.max(0, p.flash - dt); if (p.down) continue; if (p.fly) { soar(p, dt); if (S.mode !== 'playing') return; continue; }
       const m = moveOf(p.i); if (p.roll > 0) { p.roll -= dt; p.x += Math.sin(p.rollAng) * 560 * dt; p.y += Math.cos(p.rollAng) * 560 * dt; p.yaw = p.rollAng; } else if (!(p.dash > 0)) walk(p, m, dt); p.moving = Math.hypot(m.x, m.y); p.walk += p.moving * dt * 11;
       if (p.moving > .1) p.yawTo = Math.atan2(m.x, m.y); turn(p, dt);
       p.hp = Math.min(p.maxHp, p.hp + p.regen * dt);
@@ -1294,7 +1487,7 @@
     updateRevive(dt); updateEnv(dt); if (S.mode !== 'playing') return; updateQuest(dt); const was = S.leg; updateGate(dt); if (S.leg !== was) return; updateCamera(dt);
 
     S.spawn -= dt;
-    const every = Math.max(.24, .95 - threat() * PACE * .0046) / (S.duo ? 2 : .85) * (S.boss ? 1.7 : 1) * S.D.gap;
+    const every = Math.max(.24, .95 - threat() * PACE * .0046) / (S.duo ? 2 : .85) * (S.boss ? 1.7 : 1) * S.D.gap / (S.quest && (S.quest.type !== 'guard' || S.quest.t > 0) ? SURGE[S.quest.type] || 1 : 1), bait = S.quest && (S.quest.type === 'guard' && S.quest.t > 0 ? S.quest : S.quest.type === 'decoy' && S.quest.prog > 0 ? { x: S.quest.gx, y: S.quest.gy } : null);
     while (S.spawn <= 0) { spawnFoe(); S.spawn += rand(every * .65, every * 1.2); }
 
     for (const p of S.players) { if (!p.down) attack(p, dt); if (S.mode !== 'playing') return; }
@@ -1302,12 +1495,12 @@
     const far = Math.min(900, Math.hypot(W, H) / 2 / S.cam.z + 30) * 1.5, real = dt, lag = S.slowmo > 0 ? .3 : 1; S.slowmo = Math.max(0, S.slowmo - dt); dt *= lag; // 딱 피하면 적만 느려짐
     for (const f of targets()) {
       if (f.dead) continue;
-      let p = nearestPlayer(f); if (!p) return; const lure = S.lures.find((l) => !l.on && !l.quiet && dist(l, f) < 430);
+      let p = nearestPlayer(f); if (!p) return; const lure = S.lures.find((l) => !l.on && !l.quiet && dist(l, f) < 430) || (bait && !f.q && f.id % 4 && dist(bait, f) < 620 ? bait : null);
       f.hit = Math.max(0, f.hit - dt); f.stun = Math.max(0, f.stun - dt); f.slow = Math.max(0, (f.slow || 0) - dt); f.bite -= dt;
       f.x += f.kx * dt; f.y += f.ky * dt; const fr = Math.exp(-dt * (f.ice > 0 ? 1.3 : f.h > 0 ? 1.6 : 6)); f.kx *= fr; f.ky *= fr;
       const d = dist(p, f) || 1, ux = (p.x - f.x) / d, uy = (p.y - f.y) / d;
-      if ((S.online ? d : Math.hypot(f.x - S.cam.x, f.y - S.cam.y)) > (S.online ? 980 : far) && f !== S.boss && !(f.kind === 'thief' && f.sp > 0)) Object.assign(f, edgePoint());
-      if (suffer(f, dt) || f.stun > 0) continue; if (f.dead) continue;
+      if ((S.online ? d : Math.hypot(f.x - S.cam.x, f.y - S.cam.y)) > (S.online ? 980 : far) && f !== S.boss && !f.q && !(f.kind === 'thief' && f.sp > 0)) Object.assign(f, edgePoint());
+      if (f.q && f.hold) { if (d > 330) continue; f.hold = 0; } if (suffer(f, dt) || f.stun > 0) continue; if (f.dead) continue;
       if (f.mad > 0) { f.mad -= dt; let g = null, bd = 300; for (const o of S.foes) { if (o === f || o.dead) continue; const q = dist(o, f); if (q < bd) { bd = q; g = o; } } if (g) { const v = Math.min(bd, f.speed * 1.7 * dt); f.x += (g.x - f.x) / (bd || 1) * v; f.y += (g.y - f.y) / (bd || 1) * v; if (bd < f.r + g.r + 6 && f.bite <= 0) { f.bite = .35; burst(g.x, g.y, '#e08bff', 4, 120); hurt(g, pow(20, 6), f.by); } } if (S.mode !== 'playing') return; continue; }
       faceUp(f, dt); if (KINDS.indexOf(f.kind) > 3) { const done = special(f, p, d, ux, uy, dt); if (S.mode !== 'playing') return; if (done) { if (f.dead || f.kind === 'bomb') continue; if (d < f.r + p.r && f.bite <= 0) { f.bite = .7; strike(p, f.damage); if (S.mode !== 'playing') return; } continue; } }
       if (f.kind === 'boss') { if (bossTurn(f, p, d, ux, uy, dt)) return; }
@@ -1409,6 +1602,7 @@
     if (k === 'shaman') return [[GEO.cone, C, [0, r * .95, 0], [r * 1.05, r * 1.9, r * 1.05]], ball('#e9c9a4', [0, r * 1.65, r * .1], [r * .62, r * .6, r * .6]), ...both((s) => [[GEO.cone, '#ffd27d', [s * r * .36, r * 2.35, 0], [r * .18, r * .6, r * .18], [0, 0, s * -.25]]]), stick('#6b4e3a', [r * 1.05, 0, r * .3], [r * 1.05, r * 2.3, r * .3], r * .09), ball('#9fe0a0', [r * 1.05, r * 2.5, r * .3], [r * .28, r * .28, r * .28]), ...look(r * 1.7, r * .62)];
     if (k === 'crab') return [ball(D, [0, r * 1.05, -r * .35], [r * 1.05, r, r * .95]), ball('#e8cfa2', [0, r * 1.75, -r * .5], [r * .62, r * .55, r * .6]), ball('#f3e2c0', [0, r * 2.2, -r * .55], [r * .3, r * .3, r * .3]), ball(C, [0, r * .55, r * .5], [r * .8, r * .5, r * .55]), ...both((s) => [ball(C, [s * r * .75, r * .75, r * 1.05], [r * .5, r * .58, r * .28]), stick(C, [s * r * .7, r * .3, 0], [s * r * 1.25, 0, r * .1], r * .1)]), ...look(r * .85, r * .98)];
     if (k === 'twin') return [ball(C, [0, r * .8, 0], [r, r * .82, r]), ball(C, [0, r * 1.95, 0], [r * .7, r * .66, r * .7]), [GEO.tube, '#e2574c', [0, r * 1.45, 0], [r * .74, r * .26, r * .74]], [GEO.cone, '#ff9a3d', [0, r * 1.95, r * .85], [r * .13, r * .55, r * .13], [Math.PI / 2, 0, 0]], [GEO.tube, D, [0, r * 2.62, 0], [r * .5, r * .5, r * .5]], [GEO.tube, D, [0, r * 2.4, 0], [r * .8, r * .08, r * .8]], ...look(r * 2.05, r * .6)];
+    if (k === 'nest') return [...Array.from({ length: 16 }, (_, i) => { const a = i / 16 * TAU; return stick(i % 2 ? C : D, [Math.cos(a) * r, 3 + i % 3 * 4, Math.sin(a) * r], [Math.cos(a + .7) * r * .95, 9 + i % 4 * 3, Math.sin(a + .7) * r * .95], 3.4); }), [GEO.tube, D, [0, 5, 0], [r * .9, 9, r * .9]], ...[[-7, 2], [7, 3], [0, -7]].map(([x, z]) => ball('#c9a6ff', [x, 15, z], [6, 8, 6])), ...both((s) => [dot('#fff7d7', [s * 4, 18, 9], [2, 2.4, 1.4])])];
     if (k === 'runner') return [ball(C, [0, r * .95, 0], [r * .95, r * .85, r * 1.15]), ...both((s) => [[GEO.cone, D, [s * r * .5, r * 2, -r * .2], [r * .3, r * 1.2, r * .22], [-.35, 0, s * -.25]]]), ball(D, [0, r, -r * 1.3], [r * .28, r * .28, r * .6]), ...look(r * 1.1, r * 1)];
     if (k === 'spitter') return [ball(C, [0, r * .8, 0], [r, r * .8, r]), ball(D, [0, r * 1.75, -r * .1], [r * .5, r * .75, r * .5]), ball(D, [0, r * .5, r * .86], [r * .3, r * .24, r * .24]), ...look(r * 1, r * .82)];
     return [ball(C, [0, r * .92, 0], [r, r * .92, r]), stick(D, [0, r * 1.7, 0], [r * .25, r * 2.35, 0], r * .12), dot(D, [r * .3, r * 2.4, 0], [r * .24, r * .24, r * .24]), ...look(r * 1.05, r * .88)];
@@ -1445,7 +1639,7 @@
     R.ground = new T3.Mesh(new T3.PlaneGeometry(9000, 9000), new T3.MeshStandardMaterial({ map: tex, roughness: 1 })); R.ground.rotation.x = -Math.PI / 2; R.ground.receiveShadow = true; R.scene.add(R.ground);
     const m = clay(), glow = new T3.MeshBasicMaterial();
     R.foe = {}; for (const k of KINDS) R.foe[k] = pool(fuse(foeParts(k)), m, 140, true);
-    R.bush = pool(fuse([[GEO.tiny, '#ffffff', [0, 9, 0], [19, 15, 15]], [GEO.tiny, '#dfe6dd', [-11, 6, 5], [11, 10, 11]], [GEO.tiny, '#f2f5ee', [12, 7, 3], [12, 11, 11]]]), m, 700, true); R.block = pool(fuse([[GEO.box, '#ffffff', [0, 10, 0], [31, 20, 15]], [GEO.box, '#d5d8da', [0, 21, 0], [34, 4, 18]]]), m, 700, true);
+    R.bush = pool(fuse([[GEO.leaf, '#ffffff', [0, 9, 0], [19, 15, 15]], [GEO.leaf, '#dfe6dd', [-11, 6, 5], [11, 10, 11]], [GEO.leaf, '#f2f5ee', [12, 7, 3], [12, 11, 11]]]), m, 700, true); R.block = pool(fuse([[GEO.box, '#ffffff', [0, 10, 0], [31, 20, 15]], [GEO.box, '#d5d8da', [0, 21, 0], [34, 4, 18]]]), m, 700, true);
     R.tree = pool(fuse([[GEO.tube, '#7a5a3e', [0, .35, 0], [.13, .8, .13]], ball('#3f7a54', [0, 1.1, 0], [.78, .62, .78]), ball('#4e8d5e', [-.28, 1.42, .16], [.5, .44, .5]), ball('#63a368', [.16, 1.72, 0], [.46, .4, .46])]), m, 150, true);
     R.tuft = pool(fuse([-1, 0, 1].map((s) => [GEO.cone, s ? '#7db065' : '#93c274', [s * 3.4, 4.5, 0], [1.4, s ? 9 : 12, 1.4], [0, 0, s * -.3]])), m, 260);
     R.flower = pool(fuse([stick('#5f9356', [0, 0, 0], [0, 7, 0], .6), ...[0, 1, 2, 3, 4].map((i) => dot('#ffffff', [Math.cos(i / 5 * TAU) * 3.2, 7.4, Math.sin(i / 5 * TAU) * 3.2], [2.4, 1, 2.4])), dot('#f2c14e', [0, 8, 0], [2, 1.2, 2])]), m, 120);
@@ -1462,7 +1656,7 @@
     R.plaza = new T3.Mesh(new T3.CircleGeometry(1, 48), new T3.MeshStandardMaterial({ color: '#d3b98a', roughness: 1, transparent: true, opacity: .75, depthWrite: false })); R.plaza.rotation.x = -Math.PI / 2; R.plaza.position.y = .5; R.plaza.receiveShadow = true; R.scene.add(R.plaza);
     R.heart0 = new T3.Mesh(fuse([[GEO.tube, '#9aa39b', [0, 4, 0], [22, 8, 22]], [GEO.tube, '#b4bcb2', [0, 9, 0], [18, 4, 18]], stick('#7a5a3e', [0, 8, 0], [0, 52, 0], 3.4), stick('#7a5a3e', [-15, 46, 0], [15, 46, 0], 2), ball('#e2574c', [0, 58, 0], [7, 8, 7]), dot('#ffe08a', [0, 67, 0], [3, 3, 3])]), m); R.heart0.castShadow = true; R.scene.add(R.heart0);
     R.toy = pool(fuse([ball('#ff6f61', [0, 13, 0], [13, 13, 13]), [new T3.TorusGeometry(13, 1.8, 8, 26), '#fff3d6', [0, 13, 0], [1, 1, 1], [.5, .4, 0]], ball('#ffd24d', [0, 26, 0], [3.4, 2.4, 3.4])]), m, 4, true);
-    R.swirl = pool(new T3.TorusGeometry(1, .06, 6, 30).rotateX(Math.PI / 2), new T3.MeshBasicMaterial({ transparent: true, opacity: .4, depthWrite: false }), 40);
+    R.swirl = pool(new T3.TorusGeometry(1, .06, 6, 30).rotateX(Math.PI / 2), new T3.MeshBasicMaterial({ transparent: true, opacity: .4, depthWrite: false }), 90);
     R.flame = pool(GEO.cone, new T3.MeshBasicMaterial({ transparent: true, opacity: .85, depthWrite: false }), 120);
     R.snow = pool(GEO.ball, new T3.MeshStandardMaterial({ roughness: .9 }), 90, true);
     R.ice = pool(new T3.ConeGeometry(1, 1, 5), new T3.MeshStandardMaterial({ color: '#bfeaff', emissive: '#2f7fa8', roughness: .15, flatShading: true, transparent: true, opacity: .85 }), 60, true);
@@ -1481,23 +1675,24 @@
     R.ring = Array.from({ length: 22 }, () => flat(new T3.RingGeometry(.9, 1, 48), '#ffffff', 1, 3));
     R.warn = flat(new T3.CircleGeometry(1, 48), '#f2705c', .2, 1.6); R.fill = flat(new T3.CircleGeometry(1, 48), '#f2705c', .32, 1.8); R.edge = flat(new T3.RingGeometry(.97, 1, 64), '#ffc0ae', .95, 2);
     R.mark = [0, 1].map((i) => flat(new T3.RingGeometry(22, 27, 36), PLAYER_COLORS[i], .95, 1.2)); R.help = [0, 1].map(() => flat(new T3.RingGeometry(71, 74, 48), '#ffffff', .4, 1.4));
-    buildProps(); buildQuest(); buildGate(); R.actor = [null, null]; R.boss = {}; for (const k of [0, 1]) { R.boss[k] = bossModel(!!k); R.boss[k].visible = false; R.scene.add(R.boss[k]); }
+    buildProps(); buildQuest(); buildQuestKit(); buildRides(); buildGate(); R.actor = [null, null]; R.boss = {}; for (const k of [0, 1]) { R.boss[k] = bossModel(!!k); R.boss[k].visible = false; R.scene.add(R.boss[k]); }
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (S.mode === 'playing' && !S.online) togglePause(); }); canvas.addEventListener('webglcontextrestored', () => { R.k = -1; render(); });
     useMap(); R.gl.compile(R.scene, R.cam); return true;
   }
+  const noGrow = (L, x, y) => (L.river && L.river(x, y) < 26) || (L.id === 'palace' && y > 420 && y < 1990 && Math.abs(x) < 520) || (L.pond && Math.abs(x - L.pond.x) < 250 && Math.abs(y - L.pond.y) < 250) || (L.id === 'myeong' && y > 380) || (L.id === 'busan' && y > 360) || (L.tree && dist(L.tree, { x, y }) < 90);
   function scenery(x0, y0, reach) {
     const each = (T, fn) => { for (let gy = Math.floor((y0 - reach * 1.25) / T); gy <= Math.ceil((y0 + reach * .8) / T); gy++) for (let gx = Math.floor((x0 - reach) / T); gx <= Math.ceil((x0 + reach) / T); gx++) fn(gx, gy, T); };
     for (const k of ['tuft', 'flower', 'shroom', 'stone', 'tree']) R[k].count = 0; for (const k in R.trees) R.trees[k].count = 0; const land = here(), row = land.top > -999, low = land.bottom || 9999, L = S.land, lite = R.lite ? .5 : 1, tree = R.trees[S.map] || R.tree, may = (k) => land.wild.includes(k);
     village();
     each(150, (gx, gy, T) => {
-      const h = hash(gx + 13, gy - 7), x = (gx + .5) * T + (hash(gx - 31, gy) - .5) * 120, y = (gy + .5) * T + (hash(gx, gy - 77) - .5) * 120; if (Math.hypot(x, y) < 215 || (L && gapAt(L, x, y, true) < 10) || (row && y < land.top + 45) || y > low) return;
+      const h = hash(gx + 13, gy - 7), x = (gx + .5) * T + (hash(gx - 31, gy) - .5) * 120, y = (gy + .5) * T + (hash(gx, gy - 77) - .5) * 120; if (Math.hypot(x, y) < 215 || (L && (gapAt(L, x, y, L.id !== 'busan', true) < 10 || noGrow(L, x, y))) || (row && y < land.top + 45) || y > low) return;
       if (h < .4) { if (may('tuft')) put(R.tuft, x, 0, y, 1.2, 1.2, 1.2, h * 9); } else if (h < .54) { if (may('flower')) put(R.flower, x, 0, y, 1.3, 1.3, 1.3, h * 20, COL.set(h < .47 ? '#fff6df' : isMap('jeju') ? '#ffd83d' : '#ffc9b4')); } else if (h < .6) { if (may('shroom')) put(R.shroom, x, 0, y, 1.1, 1.1, 1.1, h * 9); } else if (h < .65 && may('stone')) put(R.stone, x, 0, y, 1.2, 1.2, 1.2, h * 50);
     });
     for (const k of ['bush', 'block']) R[k].count = 0;
     if (L) { const wall = S.map === 'palace' || S.map === 'myeong', set = wall ? R.block : R.bush, base = FENCE[S.map]; for (const q of L.fence) { if (Math.abs(q.x - x0) > reach || q.y > y0 + reach * .8 || q.y < y0 - reach * 1.25 || q.y > low) continue; const w = wall ? 1 : .85 + q.k * .4; put(set, q.x, 0, q.y, w, w, w, wall ? 0 : q.k * 6, COL.set(base).multiplyScalar(.88 + q.k * .24)); } }
     each(L ? 185 : 330, (gx, gy, T) => {
       const h = hash(gx + 401, gy + 77); if (h > (L ? .5 * lite : .34) || (!L && gx === 0 && gy === 0)) return;
-      if (L) { const x = (gx + .5) * T + (hash(gx, gy + 31) - .5) * 90, y = (gy + .5) * T + (hash(gx, gy + 9) - .5) * 90, s = 44 + h * 46; if ((row && y < land.top + 115) || y > low - 20 || !may('tree') || gapAt(L, x, y) < 46 || gapAt(L, x, y - 100) < 8) return; put(isMap('hangang') && h > .3 ? R.tree : tree, x, 0, y, s, s, s, h * 40); return; }
+      if (L) { const x = (gx + .5) * T + (hash(gx, gy + 31) - .5) * 90, y = (gy + .5) * T + (hash(gx, gy + 9) - .5) * 90, s = 44 + h * 46; if ((row && y < land.top + 115) || y > low - 20 || !may('tree') || gapAt(L, x, y, false, true) < 46 || noGrow(L, x, y) || gapAt(L, x, y - 100, false, true) < 8) return; put(isMap('hangang') && h > .3 ? R.tree : tree, x, rise(x, y), y, s, s, s, h * 40); return; }
       const x = (gx + .5) * T + (h - .17) * 600, y = (gy + .5) * T + (hash(gx, gy + 9) - .5) * 180, s = 46 + h * 70; if (Math.hypot(x, y) < 330 || (row && y < land.top + 115) || y > low - 20 || !may('tree')) return;
       const hide = [...S.players, ...(S.boss ? [S.boss] : [])].some((p) => Math.abs(p.x - x) < s && p.y < y + 6 && p.y > y - s * 1.7) ? .34 : 1; put(isMap('hangang') && h > .22 ? R.tree : tree, x, 0, y, s, s * hide, s, h * 40);
     });
@@ -1542,7 +1737,7 @@
       home: () => [[GEO.box, '#e9dcc0', [0, .8, 6], [52, 1.6, 48]], [GEO.tip, '#ffffff', [0, 18, 0], [27, 34, 23]], [GEO.tip, '#fff1cf', [0, 12, 5.4], [11, 22, 13]], ball('#ffffff', [0, 36, 0], [2.4, 2.4, 2.4])],
       draw(L, t, night, cam) {
         L.win.material.color.setScalar(.45 + night * .75); L.beacon.material.color.set('#7fd0ff').multiplyScalar(.6 + night * .6); L.water.material.color.set('#4b93b8').lerp(COL.set('#2a5688'), night);
-        for (let i = 0; i < 7; i++) { const x = ((hash(i, 40) * 1500 + t * (6 + i % 3 * 3)) % 1500) - 750; put(R.duck, x, Math.sin(t * 1.6 + i) * 1.6 - 2, -305 - (i % 3) * 48, 1, 1, 1, Math.PI / 2 + Math.sin(t * .4 + i) * .25); }
+        for (let i = 0; i < (S.land ? 3 : 7); i++) { const x = ((hash(i, 40) * 1500 + t * (6 + i % 3 * 3)) % 1500) - 750; put(R.duck, x, Math.sin(t * 1.6 + i) * 1.6 - 2, -305 - (i % 3) * 48, 1, 1, 1, Math.PI / 2 + Math.sin(t * .4 + i) * .25); }
         waves(cam, t, -272, 168, 60); flakes(cam, t, S.windFor > 0 ? 110 : 46, ['#ffc4d8', '#fff0f4']);
       }
     },
@@ -1556,12 +1751,12 @@
         for (const w of WALLS) stones(w.x, w.y, w.a, w.r, 9); stones(-700, -272, 0, 560, 72); stones(700, -272, 0, 560, 72); add(fuse(wall), m, 0, 0, 0, true);
         const H = (x, y, z) => [[GEO.tube, '#6d6f73', [x, 24, y], [15, 50, 13]], ball('#75777b', [x, 56, y], [14, 14, 13]), [GEO.tube, '#5b5d61', [x, 68, y], [16, 5, 15]], ball('#6d6f73', [x, 73, y], [12, 8, 11]), ...both((s) => [ball('#85878b', [x + s * 5.4, 58, y + 11], [4, 4.6, 3]), dot('#3d3f43', [x + s * 5.4, 58, y + 13.6], [1.8, 2.2, 1]), stick('#7d7f83', [x + s * 15, 38, y + 4], [x + s * 3, 26 + s * 4, y + 14], 4)]), ball('#85878b', [x, 52, y + 13], [3.4, 5, 3.4]), stick('#4c4e52', [x - 5, 46.5, y + 12.4], [x + 5, 46.5, y + 12.4], .9)].map((p) => p);
         add(fuse([...H(-62, -196), ...H(62, -196), ...H(-330, 40), ...H(340, 30)]), m, 0, 0, 0, true); // 돌하르방
-        L.sea = add(plane(5000, 2400), new T3.MeshStandardMaterial({ color: '#3fa9b8', roughness: .2, transparent: true, opacity: .86 }), 0, 2, 1535); L.foam = add(plane(5000, 12), new T3.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .75 }), 0, 2.6, 335); add(plane(5000, 170), new T3.MeshStandardMaterial({ color: '#dccb9c', roughness: 1 }), 0, .8, 350);
+        L.sea = add(plane(5000, 2400), new T3.MeshStandardMaterial({ color: '#3fa9b8', roughness: .2, transparent: true, opacity: .86 }), 0, 2, 1535); L.foam = add(plane(5000, 12), new T3.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .75 }), 0, 2.6, 335); L.sand = add(plane(5000, 170), new T3.MeshStandardMaterial({ color: '#dccb9c', roughness: 1 }), 0, .8, 350);
         L.mill = [-420, 430].map((x) => { add(fuse([[GEO.tube, '#f4f6f6', [0, 80, 0], [4, 160, 4]], ball('#e8ecec', [0, 160, 4], [6, 6, 8])]), m, x, 0, -430, true); const o = add(fuse([0, 1, 2].map((k) => stick('#ffffff', [0, 0, 0], [Math.cos(k * TAU / 3) * 52, Math.sin(k * TAU / 3) * 52, 0], 2.6))), m, x, 160, -420, true); return o; });
       },
       tree: () => [[GEO.tube, '#7a5a3e', [0, .3, 0], [.12, .6, .12]], ball('#3f8a48', [0, .95, 0], [.74, .62, .74]), ball('#56a052', [.1, 1.3, .1], [.5, .4, .5]), ...Array.from({ length: 13 }, (_, i) => { const a = i * 2.4, h = .55 + (i % 5) * .2, w = Math.sqrt(Math.max(.1, 1 - ((h - .95) / .62) ** 2)) * .74; return dot('#ff9a2e', [Math.cos(a) * w, h, Math.sin(a) * w], [.13, .13, .13]); })],
       home: () => [[GEO.box, '#8a857c', [0, 11, 0], [44, 22, 34]], ball('#cfa558', [0, 21, 0], [30, 17, 25]), ball('#ffffff', [0, 35, 0], [13, 5, 9]), [GEO.box, '#6b4a34', [0, 9, 17.4], [10, 17, 1.6]], ...both((s) => [stick('#a07c3c', [s * 12, 36, 0], [s * 13, 21, 22], .8), [GEO.box, '#ffd97a', [s * 13, 12, 17.4], [7, 7, 1.4]]])],
-      draw(L, t, night) { const y = shore() + Math.sin(t * 1.1) * 3; L.sea.position.z = y + 1200; L.foam.position.z = y + 2; L.sea.material.color.set('#3fa9b8').lerp(COL.set('#245a86'), night); L.mill.forEach((o, i) => { o.rotation.z = t * (.9 + i * .2); }); }
+      draw(L, t, night) { const y = shore() + Math.sin(t * 1.1) * 3; L.sea.position.z = y + 1200; L.foam.position.z = y + 2; L.sand.position.z = S.land ? 2060 : 350; L.sea.material.color.set('#3fa9b8').lerp(COL.set('#245a86'), night); L.mill.forEach((o, i) => { o.rotation.z = t * (.9 + i * .2); }); }
     },
     palace: {
       build(add) {
@@ -1638,14 +1833,14 @@
     const id = S.map, def = LANDS[id]; layRoads(); if (R.using === id) return; R.using = id; R.k = -1;
     if (!R.lands[id]) {
       const g = new T3.Group(), L = R.lands[id] = { g }; R.scene.add(g);
-      def.build((geo, mat, x, h, y, shadow) => { const o = new T3.Mesh(geo, mat); o.position.set(x, h, y); o.castShadow = !!shadow; o.receiveShadow = !shadow; g.add(o); return o; }, L);
-      if (def.tree) R.trees[id] = pool(fuse(def.tree()), R.clay, 150, true); if (def.home) R.homes[id] = pool(fuse(def.home()), R.clay, 28, true);
+      lean = true; def.build((geo, mat, x, h, y, shadow) => { const o = new T3.Mesh(geo, mat); o.position.set(x, h, y); o.castShadow = !!shadow; o.receiveShadow = !shadow; g.add(o); return o; }, L); lean = false;
+      if (def.tree) { lean = true; R.trees[id] = pool(fuse(def.tree()), R.clay, 150, true); lean = false; } if (def.home) R.homes[id] = pool(fuse(def.home()), R.clay, 28, true);
       if (!R.grounds[id]) R.grounds[id] = R.groundOf(here().ground);
     }
     for (const k in R.lands) R.lands[k].g.visible = k === id; R.ground.material.map = R.grounds[id]; R.ground.material.needsUpdate = true;
   }
   function drawMap(cam) {
-    for (const k of ['duck', 'petal', 'wave', 'cabin']) R[k].count = 0; LANDS[S.map].draw(R.lands[S.map], performance.now() / 1000, dusk(), cam);
+    for (const k of ['duck', 'petal', 'wave', 'cabin', 'swirl']) R[k].count = 0; drawSite(performance.now() / 1000); LANDS[S.map].draw(R.lands[S.map], performance.now() / 1000, dusk(), cam);
   }
   function buildQuest() {
     const box = new T3.BoxGeometry(1, 1, 1), m = clay();
@@ -1653,26 +1848,152 @@
     const mat = []; for (let i = 0; i < 5; i++) for (let k = 0; k < 4; k++) mat.push([box, (i + k) % 2 ? '#fff3dc' : '#e8736b', [(i - 2) * 16, 1, (k - 1.5) * 16], [16, 2, 16]]); R.mat = pool(fuse(mat), m, 2);
     R.duckling = pool(fuse([ball('#ffd84d', [0, 9, 0], [9, 8, 11]), ball('#ffe06a', [0, 20, 5], [7.4, 7.2, 7]), [GEO.cone, '#ff9a3d', [0, 19, 13], [3, 6, 2.2], [Math.PI / 2, 0, 0]], ...both((s) => [dot('#22302c', [s * 3.2, 22, 11], [1.3, 1.6, 1]), ball('#ffcf33', [s * 8, 10, -1], [2.4, 5, 7])]), ball('#ffd84d', [0, 12, -10], [3.4, 4, 4])]), m, 2, true);
     R.item = pool(fuse([ball('#ffffff', [0, 12, 0], [10, 9.6, 10]), ball('#6fa04a', [4, 22, 0], [5, 1.4, 3]), stick('#6b4e3a', [0, 20, 0], [0, 24, 0], .9)]), m, 2, true);
-    R.pad = pool(new T3.CylinderGeometry(32, 35, 5, 28), new T3.MeshStandardMaterial({ roughness: .6 }), 2); R.chest = pool(fuse([[box, '#a5683a', [0, 10, 0], [34, 20, 22]], [box, '#8a5230', [0, 23, 0], [36, 8, 24]], [box, '#ffd24d', [0, 17, 11.6], [7, 9, 2]], ...both((s) => [[box, '#ffd24d', [s * 13, 14, 0], [3, 27, 24.6]]])]), m, 2, true);
+    R.pad = pool(new T3.CylinderGeometry(32, 35, 5, 28), new T3.MeshStandardMaterial({ roughness: .6 }), 4); R.chest = pool(fuse([[box, '#a5683a', [0, 10, 0], [34, 20, 22]], [box, '#8a5230', [0, 23, 0], [36, 8, 24]], [box, '#ffd24d', [0, 17, 11.6], [7, 9, 2]], ...both((s) => [[box, '#ffd24d', [s * 13, 14, 0], [3, 27, 24.6]]])]), m, 2, true);
     R.goal = flat(new T3.RingGeometry(.88, 1, 48), '#ff9fd0', .85, 2.4);
   }
-  function drawQuest() {
-    for (const k of ['item', 'box', 'mat', 'duckling', 'pad', 'chest']) R[k].count = 0; const o = S.quest, t = performance.now() / 1000; R.goal.visible = !!o; if (!o) return;
-    const beat = 1 + Math.sin(t * 5) * .08, held = o.by >= 0, at = o.type === 'plates' ? { x: (o.x + o.gx) / 2, y: (o.y + o.gy) / 2 } : held ? { x: o.gx, y: o.gy } : o; R.goal.position.set(at.x, 2.4, at.y); R.goal.scale.setScalar(48 * beat);
-    if (o.type === 'collect') put(R.item, o.x, 6 + Math.abs(Math.sin(t * 3)) * 8, o.y, 1.5, 1.5, 1.5, t * 1.5, COL.set({ jeju: '#ff9a2e', palace: '#e2574c', busan: '#ffd9c9', snow: '#bfe6ff', forest: '#d8f36a', myeong: '#ff7a4d' }[S.map] || '#ffb3cc'));
-    else if (o.type === 'carry') { put(R.mat, o.gx, 0, o.gy, 1.1, 1.1, 1.1); const c = held ? S.players[o.by] : o; put(R.box, c.x, held ? 66 + Math.sin(t * 8) * 2 : Math.abs(Math.sin(t * 3)) * 8, c.y, 1.15, 1.15, 1.15, held ? c.yaw : t); }
-    else if (o.type === 'duck') { const p = held ? S.players[o.by] : null; put(R.duckling, o.x, Math.abs(Math.sin(t * (held ? 9 : 3))) * 6, o.y, 1.25, 1.25, 1.25, p ? Math.atan2(p.x - o.x, p.y - o.y) : Math.sin(t) * 1.2); }
-    else { put(R.pad, o.x, o.on & 1 ? 1 : 3, o.y, 1, 1, 1, 0, COL.set(o.on & 1 ? '#fff3c4' : PLAYER_COLORS[0])); put(R.pad, o.gx, o.on & 2 ? 1 : 3, o.gy, 1, 1, 1, 0, COL.set(o.on & 2 ? '#fff3c4' : PLAYER_COLORS[1])); const w = 1.2 + clamp(o.prog, 0, 1) * .35; put(R.chest, at.x, o.prog > 0 ? Math.abs(Math.sin(t * 20)) * 4 : 0, at.y, w, w, w); }
-  }
+
   /* 길과 포털 */
   function layRoads() {
-    if (R.laid === S.land) return; R.laid = S.land; if (R.road) { R.scene.remove(R.road); R.road.geometry.dispose(); R.road = null; } if (!S.land) return;
+    if (R.laid === S.land) return; R.laid = S.land; if (R.road) { R.scene.remove(R.road); R.road.geometry.dispose(); R.road = null; } if (!S.land) { if (R.site) R.site.visible = false; return; } buildSite();
     const parts = [], strip = plane(1, 1), disc = new T3.CircleGeometry(1, 34).rotateX(-Math.PI / 2), base = new T3.Color(PATHS[S.map]), rim = base.clone().multiplyScalar(.8);
     for (const [c, more, h] of [[rim, 9, .22], [base, 0, .46]]) {
-      for (const g of S.land.segs) { const dx = g.b.x - g.a.x, dy = g.b.y - g.a.y; parts.push([strip, c, [(g.a.x + g.b.x) / 2, h, (g.a.y + g.b.y) / 2], [(ROAD - 6 + more) * 2, 1, Math.hypot(dx, dy)], [0, Math.atan2(dx, dy), 0]]); for (const e of [g.a, g.b]) parts.push([disc, c, [e.x, h, e.y], [ROAD - 6 + more, 1, ROAD - 6 + more]]); }
-      for (const n of S.land.nodes) if (n.id < 16) parts.push([disc, c, [n.x, h, n.y], [n.r - 6 + more, 1, n.r - 6 + more]]);
+      const tint = { bike: ['#8f4f3b', '#b8694f'], ice: ['#e3eff7', '#a9d0e8'], tide: ['#d9c08c', '#e2c995'] };
+      for (const g of S.land.segs) { if (g.kind === 'bridge' && S.land.river) continue; const k = tint[g.kind] ? new T3.Color(tint[g.kind][more ? 0 : 1]) : c, dx = g.b.x - g.a.x, dy = g.b.y - g.a.y, w = g.w - 6 + more, y = h + (tint[g.kind] ? .06 : 0); parts.push([strip, k, [(g.a.x + g.b.x) / 2, y, (g.a.y + g.b.y) / 2], [w * 2, 1, Math.hypot(dx, dy)], [0, Math.atan2(dx, dy), 0]]); for (const e of [g.a, g.b]) parts.push([disc, k, [e.x, y, e.y], [w, 1, w]]); }
+      for (const n of S.land.nodes) if (n.id !== PZ && !n.hw && !n.flat && !n.isle) parts.push([disc, c, [n.x, h, n.y], [n.r - 6 + more, 1, n.r - 6 + more]]);
     }
     R.road = new T3.Mesh(fuse(parts), new T3.MeshStandardMaterial({ vertexColors: true, roughness: 1 })); R.road.receiveShadow = true; R.scene.add(R.road);
+  }
+  /* ───────── 지역마다 다른 지형지물: 길이 정해질 때마다 새로 지음 ───────── */
+  const B = (c, p, s, r) => [GEO.box, c, p, s, r], lit = (o) => new T3.MeshBasicMaterial({ vertexColors: true, ...o });
+  function ribbon(pts, w, h, color, o = {}) { // 길을 따라가는 띠
+    const c = new T3.CatmullRomCurve3(pts.map((p) => v3(p.x, 0, p.y))), n = Math.max(8, Math.round(c.getLength() / 26)), pos = [], idx = []; for (let i = 0; i <= n; i++) { const p = c.getPoint(i / n), t = c.getTangent(i / n); for (const s of [-1, 1]) pos.push(p.x - t.z * w / 2 * s, h, p.z + t.x * w / 2 * s); if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
+    const g = new T3.BufferGeometry(); g.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); const m = new T3.Mesh(g, o.glow ? new T3.MeshBasicMaterial({ color, transparent: true, opacity: o.glow, depthWrite: false, blending: T3.AdditiveBlending }) : new T3.MeshStandardMaterial({ color, roughness: o.rough ?? .9 })); m.material.side = T3.DoubleSide; m.receiveShadow = !o.glow; R.site.add(m); return m;
+  }
+  const clearOf = (x, y, h) => { for (let k = 0; k <= h + 20; k += 24) if (gapAt(S.land, x, y - k, false, true) < 12) return false; return true; }; // 높은 것이 길을 가리지 않는 자리인지
+  const SITES = {
+    hangang(L, add) {
+      const P = [], G = [], f = L.flip, pts = []; for (let y = 2500; y > 640; y -= 70) pts.push({ x: riverX(y) * f, y }); pts.push({ x: (riverX(560) + 6) * f, y: 560 }, { x: 215 * f, y: 492 }, { x: 360 * f, y: 470 }, { x: 900 * f, y: 470 }, { x: 2400 * f, y: 470 }); ribbon(pts, RW * 2 + 26, .55, '#a9a695'); ribbon(pts, RW * 2, .8, '#2d6796', { rough: .2 });
+      for (let i = 0; i < 90; i++) { const y = 660 + hash(i, 2) * 1500, x = (riverX(y) + (hash(i, 1) - .5) * 150) * f; G.push(B(i % 3 ? '#7fa4d8' : '#ffc59a', [x, 1.1, y], [14 + hash(i, 4) * 26, .3, 1.8])); }
+      for (const g of L.segs) { const dx = g.b.x - g.a.x, dy = g.b.y - g.a.y, d = Math.hypot(dx, dy), yaw = Math.atan2(dx, dy), ux = dx / d, uy = dy / d, mx = (g.a.x + g.b.x) / 2, my = (g.a.y + g.b.y) / 2;
+        if (g.kind === 'bridge') { let p0 = 1, p1 = 0; for (let u = 0; u <= 1; u += .01) if (L.river(g.a.x + dx * u, g.a.y + dy * u) < 46) { p0 = Math.min(p0, u); p1 = Math.max(p1, u); } if (p0 > p1) continue; const bx = g.a.x + dx * (p0 + p1) / 2, by = g.a.y + dy * (p0 + p1) / 2, bd = d * (p1 - p0); P.push(B('#4b5068', [bx, 1.3, by], [g.w * 2 + 6, 1.6, bd + 20], [0, yaw, 0]), B('#6a7090', [bx, 2.2, by], [g.w * 2 - 14, .5, bd + 20], [0, yaw, 0])); const n = Math.round(bd / 17); for (let i = 0; i <= n; i++) for (const s of [-1, 1]) { const u = (i / n - .5) * bd, x = bx + ux * u - uy * s * (g.w + 5), y = by + uy * u + ux * s * (g.w + 5), c = '#' + new T3.Color().setHSL((i / n + (g.id % 5) * .2) % 1, .85, .66).getHexString(); P.push(B('#c9cedb', [x, 6, y], [3, 10, 3])); if (L.river(x, y) > -6) continue; let q = [x, 9, y]; for (let k = 1; k <= 5; k++) { const v = k / 5, e = [x - uy * s * v * 46, 9 + Math.sin(v * 2.5) * 22 - v * 14, y + ux * s * v * 46]; G.push(stick(c, q, e, 1.7)); q = e; } } }
+        if (g.kind === 'bike') for (let i = 0; i < d / 40; i++) P.push(B('#fff3d6', [g.a.x + ux * (i * 40 + 10), .8, g.a.y + uy * (i * 40 + 10)], [3, .4, 18], [0, yaw, 0])); }
+      for (const c of L.nodes) if (c.id !== PZ && Math.abs(c.x - riverX(c.y) * f) > 400) { const k = c.id; P.push(B(k % 2 ? '#e2574c' : '#4f8fbf', [c.x + 30, .9, c.y - 20], [46, .8, 38]), B('#fff3dc', [c.x + 30, 1.1, c.y - 20], [34, .8, 27]), B('#c98a3c', [c.x + 22, 5, c.y - 22], [11, 8, 9]), ball('#ffd24d', [c.x + 38, 4, c.y - 14], [4, 4, 4])); }
+      L.boats = Array.from({ length: 5 }, (_, i) => ({ k: i, y: 760 + i * 270 })).filter((b) => L.decks.every((g) => segDist(g, riverX(b.y) * f, b.y) > 110)); add(fuse(P), R.clay, true); L.shine = add(fuse(G), lit({ transparent: true, opacity: .8 }));
+    },
+    myeong(L, add) {
+      const N = ['#ff5f8f', '#5fe0ff', '#ffe04d', '#8dff7a', '#c78bff', '#ff9a4d'], P = []; L.blocks = []; let n = 0;
+      const house = (x, y, w, h, dep, near) => { const c = ['#8d86a0', '#7c83a0', '#a08f8a', '#7f9098'][n % 4], city = [], G = []; building(city, G, x, y, w, h, dep, c); P.push(...city, B('#2f3340', [x, 14, y + dep / 2 + 1], [w - 8, 26, 2])); const a = N[n * 3 % 6], e = N[(n * 3 + 2) % 6], z = y + dep / 2 + 2; G.push(B('#fff0c8', [x, 12, z], [w - 18, 18, 1]), B(a, [x, 31, z + 1], [w - 12, 10, 3]), B('#fff8e8', [x - 6, 31, z + 3], [w * .4, 3, 1])); P.push(B('#2f3340', [x + w / 2 - 9, 58, z + 5], [13, 42, 14])); for (let k = 0; k < 4; k++) G.push(B(e, [x + w / 2 - 9, 73 - k * 10, z + 12.6], [8.6, 6.6, 1.2])); n++; L.blocks.push({ x, y: y + dep / 2 + 50, near, m: add(fuse(G), lit()) }); };
+      const X = [...L.X], Y = L.Y; for (let j = 0; j < 4; j++) for (let i = -1; i < 4; i++) { const x = i < 0 ? -800 : i > 2 ? 800 : (X[i] + X[i + 1]) / 2, bottom = Y[j] - 62; for (const s of [-1, 0, 1]) { const hx = x + s * 84, h = 64 + hash(n, 5) * 66; if (gapAt(L, hx, bottom - 50, false, true) < 44 || !clearOf(hx, bottom - 84, h)) continue; house(hx, bottom - 42, 78, h, 76); const h2 = 46 + hash(n, 8) * 40, by = bottom - 128; if (gapAt(L, hx, by, false, true) > 42 && clearOf(hx, by - 40, h2)) building(P, P, hx + 4, by, 74, h2, 70, ['#767a92', '#847a8e', '#6f7f8c'][n % 3]); } }
+      for (let x = -900; x <= 900; x += 60) for (let y = 400; y < 2100; y += 60) if (hash(x, y) > .45 && gapAt(L, x, y, false, true) < 0) P.push(B(hash(y, x) > .5 ? '#8f93a8' : '#7d8197', [x, .7, y], [56, .6, 56]));
+      for (const c of L.nodes) if (c.id !== PZ && c.id % 2 === 0) { const k = c.id % 3, col = ['#ff6b6b', '#ffb84d', '#6fc3e8'][k], x = c.x + (k ? 66 : -66), y = c.y - 62; P.push(B('#8d5a3c', [x, 10, y], [38, 18, 20]), B('#e9dcc0', [x, 20, y], [41, 2, 23]), B(col, [x, 42, y], [46, 3, 32], [.18, 0, 0]), B('#fff6df', [x, 43, y + .4], [15, 3, 32.4], [.18, 0, 0]), ...[-17, 17].map((q) => stick('#d8d3c6', [x + q, 0, y + 10], [x + q, 42, y + 10], 1.1)), ...[-12, -3, 6, 14].map((q, i) => ball(['#e2574c', '#ffb347', '#d98c4a', '#f2d08a'][i], [x + q, 23, y + 3], [4, 3, 4]))); }
+      const G = []; for (const g of L.segs) { const x = (g.a.x + g.b.x) / 2, y = (g.a.y + g.b.y) / 2, v = Math.abs(g.b.y - g.a.y) > Math.abs(g.b.x - g.a.x); if (!v) continue; for (let k = 0; k <= 10; k++) G.push(dot(N[(k + g.id) % 6], [x - 54 + k * 10.8, 62 - Math.sin(k / 10 * Math.PI) * 13, y], [3, 3, 3])); P.push(stick('#3a3f4c', [x - 56, 0, y], [x - 56, 64, y], 1.5), stick('#3a3f4c', [x + 56, 0, y], [x + 56, 64, y], 1.5)); } // 전구 줄
+      { const z = -330, br = '#a5564a', bl = '#8a4640'; P.push(B('#8f8a92', [-210, 7, z + 30], [170, 14, 120]), B(br, [-210, 58, z], [84, 90, 100]), [GEO.tip, '#56627c', [-210, 124, z], [68, 46, 80]], B(br, [-210, 84, z + 58], [38, 150, 30]), [new T3.ConeGeometry(1, 1, 8), '#4f7282', [-210, 204, z + 58], [24, 96, 24]], B('#e8e4da', [-210, 262, z + 58], [2.4, 22, 2.4]), B('#e8e4da', [-210, 264, z + 58], [12, 2.4, 2.4])); for (const s of [-1, 1]) P.push(B(bl, [-210 + s * 34, 58, z + 52], [22, 90, 26]), [new T3.ConeGeometry(1, 1, 8), '#4f7282', [-210 + s * 34, 124, z + 52], [14, 44, 14]]); G.push(B('#ffe08a', [-210, 30, z + 74], [16, 34, 1]), [GEO.tube, '#fff3b0', [-210, 92, z + 74], [10, 1.4, 10], [Math.PI / 2, 0, 0]], B('#ffe08a', [-210, 128, z + 74], [9, 24, 1])); } // 명동성당
+      add(fuse(P), R.clay, true); add(fuse(G), lit());
+    },
+    palace(L, add) {
+      const P = [], red = '#b0493a', wall = (x0, y0, x1, y1) => { const d = Math.hypot(x1 - x0, y1 - y0), v = Math.abs(y1 - y0) > 1, x = (x0 + x1) / 2, y = (y0 + y1) / 2, s = (a, b) => (v ? [b, a, d] : [d, a, b]); P.push(B('#e0d2b6', [x, 17, y], s(34, 15)), B('#c0654c', [x, 25, y], s(8, 16.4)), B('#46525a', [x, 37, y], s(6, 24)), B('#56646d', [x, 42, y], s(5, 13))); };
+      P.push(B('#dccba4', [0, .35, 1220], [860, .5, 1380]), B('#bfb08c', [0, .7, 1220], [92, .5, 1760]), B('#d6caaa', [0, 1, 1220], [34, .5, 1760])); // 마당과 어도
+      const top = L.walls[3].y, low = L.walls[0].y; for (const s of [-1, 1]) { const gap = s * L.flip > 0 ? [1160, 1280] : null, X = s * 470; if (!gap) { wall(X, top, X, 1170); wall(X, 1270, X, low); } else wall(X, top, X, low); }
+      L.gates = L.walls.map((w, i) => { for (const s of [-1, 1]) wall(s * 66, w.y, s * 470, w.y); const g = [], y = w.y, big = i === 0, W = big ? 250 : 200, h = big ? 58 : 46; // 광화문 · 흥례문 · 근정문
+        if (big) for (const s of [-1, 1]) g.push(B('#cbbfa8', [s * 90, 29, y], [66, 58, 46]), B('#33241f', [s * 90, 17, y + 23.4], [26, 34, 1])); else for (const x of [-92, -56, 56, 92]) g.push([GEO.tube, red, [x, h / 2, y + 18], [3.4, h, 3.4]], [GEO.tube, red, [x, h / 2, y - 18], [3.4, h, 3.4]]);
+        g.push(B('#4f8f78', [0, h + 4, y], [W * .94, 9, 46]), ...tiled(0, h + 9, y, W + 56, 88, 30)); if (big) g.push(B('#e5d5b0', [0, h + 42, y], [150, 14, 30]), ...tiled(0, h + 49, y, 200, 70, 28)); g.push(B('#2c3c66', [0, h + 2, y + 25], [44, 13, 2]), B('#e9d59a', [0, h + 2, y + 26.4], [34, 7, 1]));
+        const m = new T3.MeshStandardMaterial({ vertexColors: true, roughness: .72, transparent: true }), roof = add(fuse(g), m, true), d = w.door ? add(fuse([-1, 1].flatMap((s) => [B('#7d3a2c', [s * 27, 24, y], [52, 48, 7]), ...[10, 22, 34].map((k) => dot('#ffd27d', [s * 14, k, y + 4], [2.4, 2.4, 1.4])), ball('#ffd27d', [s * 6, 24, y + 5], [3.4, 3.4, 2])])), R.clay, true) : null; return { y, door: w.door, roof, leaf: d, W: W / 2 + 30 }; });
+      if (L.pond) { const q = L.pond, s = Math.sign(q.x), cx = q.x + s * 10; P.push(B('#cfc5ad', [cx, .5, q.y], [420, .8, 440]), B('#3f7f9a', [cx, 1, q.y], [396, .6, 416]), B('#d9d0bd', [q.x, 1.8, q.y], [228, 1.4, 228]), B('#d9d0bd', [q.x - s * 170, 1.8, q.y - 30], [180, 1.4, 84])); const g = []; for (const x of [-96, 0, 96]) for (const y of [-96, 96]) g.push([GEO.tube, '#efe7d6', [q.x + x, 22, q.y + y], [4, 44, 4]]); g.push(B('#b0493a', [q.x, 46, q.y], [220, 6, 216]), ...tiled(q.x, 51, q.y, 290, 290, 52)); L.hall = add(fuse(g), new T3.MeshStandardMaterial({ vertexColors: true, roughness: .72, transparent: true }), true); for (let i = 0; i < 9; i++) P.push([GEO.tube, i % 3 ? '#5d9a62' : '#f4a8c0', [cx + (hash(i, 1) - .5) * 360, 1.7, q.y + (hash(i, 2) > .5 ? 1 : -1) * (130 + hash(i, 3) * 60)], [9, .5, 9]]); } // 경회루
+      for (const d of L.drums) for (const s of [-1, 1]) P.push([GEO.tube, '#c8473a', [d.x * s, 3, d.y], [34, 6, 34]], [GEO.tube, '#f4e6c8', [d.x * s, 6.4, d.y], [31, 1.4, 31]], [GEO.tube, '#e2574c', [d.x * s, 7.2, d.y], [13, .8, 13]], [GEO.tube, '#3f6fae', [d.x * s, 7.6, d.y], [7, .8, 7]]);
+      for (let i = 0; i < 6; i++) for (const s of [-1, 1]) P.push(B('#efe7d6', [s * 70, 7, 600 + i * 42], [7, 14, 5])); // 품계석
+      for (const s of [-1, 1]) { const x = s * 180, y = 2030; P.push(B('#b3a78f', [x, 9, y], [40, 18, 46]), ball('#bdb39d', [x, 31, y - 2], [14, 15, 18]), ball('#c5bba5', [x, 48, y + 9], [13, 12, 12]), ball('#aca28c', [x, 43, y + 20], [8, 6, 5]), ...both((k) => [dot('#4a4238', [x + k * 5, 51, y + 19.6], [2, 2.4, 1.4]), ball('#aca28c', [x + k * 10, 57, y + 7], [4, 5, 3])])); }
+      add(fuse(P), R.clay, true);
+    },
+    snow(L, add) {
+      hills(L, ['#f4f9fd', '#e6eff7']); const P = []; let i = 0;
+      for (const g of L.segs) { if (g.kind !== 'ice') continue; const dx = g.b.x - g.a.x, dy = g.b.y - g.a.y, d = Math.hypot(dx, dy); for (let u = 50; u < d; u += 105) { const s = i % 2 ? 1 : -1, x = g.a.x + dx * u / d - dy / d * (g.w + 4) * s, y = g.a.y + dy * u / d + dx / d * (g.w + 4) * s; i++; if (gapAt(L, x, y, false, true) < 0) continue; const c = i % 4 < 2 ? '#e2574c' : '#3f7fc8'; P.push(stick('#dfe6ec', [x, 0, y], [x, 34, y], 1.3), B(c, [x + 9, 28, y], [17, 11, 1.4])); } }
+      const ly = [2040, 1640, 1240, 840, 440], lx = -880 * L.flip; ly.forEach((y, k) => { const x = lx + k * 10, h = rise(x, y); P.push(B('#77838c', [x, h + 52, y], [7, 104, 7]), B('#77838c', [x, h + 103, y], [52, 5, 7])); if (k) for (const s of [-22, 22]) P.push(stick('#4d565e', [lx + (k - 1) * 10 + s, rise(lx, ly[k - 1]) + 103, ly[k - 1]], [x + s, h + 103, y], .8)); }); L.lift = { x: lx, y0: 2040, y1: 440 };
+      const jx = 700 * L.flip, jy = 700, h0 = rise(jx, jy); P.push([GEO.tube, '#f2f4f5', [jx, h0 + 90, jy], [12, 180, 12]], B('#ff8a4c', [jx, h0 + 184, jy], [56, 22, 40]), B('#cfe9f5', [jx, h0 + 186, jy + 21], [48, 10, 2]), B('#f2f4f5', [jx, h0 + 199, jy], [64, 7, 48])); for (let k = 0; k < 18; k++) { const u = k / 17, y = jy + 24 + u * 190, h = h0 + 172 - 165 * Math.pow(u, .72); P.push(B('#e6eef3', [jx, h, y], [26, 4, 9]), ...both((s) => [B('#ff8a4c', [jx + s * 14, h + 4, y], [2.4, 7, 12])])); } P.push(stick('#9aa5ad', [jx - 12, h0, jy + 70], [jx - 12, h0 + 96, jy + 70], 2), stick('#9aa5ad', [jx + 12, h0, jy + 70], [jx + 12, h0 + 96, jy + 70], 2)); // 스키 점프대
+      add(fuse(P), R.clay, true);
+    },
+    busan(L, add) {
+      const P = [], G = [], f = L.flip; L.sea = add(plane(2200, 2700), new T3.MeshStandardMaterial({ color: '#2f86ae', roughness: .2, transparent: true, opacity: .8 })); L.sea.receiveShadow = false; L.foam2 = [0, 1, 2].map((k) => { const m = ribbon(Array.from({ length: 24 }, (_, i) => ({ x: Math.sin(i * .8 + k) * 15, y: -60 + i * 105 })), 14 - k * 4, 2.2 + k * .1, '#ffffff'); m.material = new T3.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .8 - k * .22, depthWrite: false, side: T3.DoubleSide }); return m; });
+      for (const c of L.nodes) if (c.isle) P.push([new T3.CylinderGeometry(1, 1.14, 1, 30), '#f0dcae', [c.x, 1.2, c.y], [c.r + 4, 3.6, c.r + 4]], [GEO.tube, '#e2c88e', [c.x, .6, c.y], [c.r * 1.22, 2.4, c.r * 1.22]], ball('#ff8fb2', [c.x + 40, 5, c.y - 50], [7, 4, 6]));
+      const u = new T3.ConeGeometry(1, 1, 10); for (let i = 0; i < 7; i++) for (let k = 0; k < 4; k++) { const x = (-700 + k * 205 + (i % 2) * 70) * f, y = 560 + i * 215; if (L.nodes.some((c) => c.flat && dist(c, { x, y }) < 74)) continue; const c = ['#ff7a6b', '#ffd24d', '#6fc3e8', '#ff8fb2'][(i + k) % 4]; P.push([GEO.tube, '#f4f1e6', [x, 29, y], [1.5, 58, 1.5]], [u, c, [x, 60, y], [30, 14, 30]], [u, '#fff6e6', [x, 62.6, y], [16, 10.6, 16]], B('#ffffff', [x + 27, 1.4, y + 8], [26, 1.8, 48]), B(c, [x + 27, 1.8, y + 8], [9, 2, 48])); }
+      const tx = -860 * f; P.push(B('#8d7a66', [tx, .8, 1150], [34, 1, 2000])); for (const s of [-9, 9]) P.push(B('#dfe5e8', [tx + s, 2, 1150], [2.4, 1.6, 2000])); for (let i = 0; i < 50; i++) P.push(B('#6b5a4a', [tx, 1.3, 170 + i * 40], [30, .8, 6]));
+      const city = []; for (let i = 0; i < 15; i++) building(city, G, (-960 - hash(i, 2) * 60) * f, 300 + i * 130, 62, 90 + hash(i, 3) * 130, 50, ['#9a8f94', '#8d93a4', '#a39a92', '#7fa6c4'][i % 4]); P.push(...city);
+      L.train = add(fuse([['#ff8a6b', 0], ['#ffd24d', 92], ['#6fc3e8', 184]].flatMap(([c, z]) => [B(c, [0, 20, z], [28, 28, 84]), B('#fff6e6', [0, 35, z], [30, 5, 86]), B('#3f5570', [0, 24, z], [29, 10, 70]), B('#fff0c0', [0, 22, z + 42.6], [20, 11, 1])])), R.clay, true); add(fuse(P), R.clay, true); add(fuse(G), lit());
+    },
+    jeju(L, add) {
+      hills(L, ['#7fb25a', '#93bf60'], '#6ba255'); const P = [], { x: cx, y: cy } = L.C; P.push([GEO.tube, '#c9b889', [cx, .7, cy + 70], [70, .8, 52]], [GEO.tube, '#3f9fc0', [cx, 1.1, cy + 70], [62, .8, 45]]); // 백록담
+      for (let x = -1000; x < 1000; x += 120) for (let y = 480; y < 2000; y += 100) { if (Math.hypot(x - cx, y - cy) < L.R + 150) continue; const c = ['#ffd83d', '#a3c95f', '#ffdf5e', '#8dbb58'][Math.floor(hash(x, y) * 4)]; P.push(B(c, [x, .25, y], [112, .4, 92])); if (c[1] === 'f' && gapAt(L, x, y, false, true) > 60) for (let i = 0; i < 6; i++) P.push(dot('#ffe25a', [x - 44 + (i % 3) * 42 + hash(x, i) * 12, 5, y - 24 + (i > 2 ? 44 : 0) + hash(i, y) * 10], [7, 5, 6])); }
+      const HB = (x, y) => [[GEO.tube, '#6d6f73', [x, 24, y], [15, 50, 13]], ball('#75777b', [x, 56, y], [14, 14, 13]), [GEO.tube, '#5b5d61', [x, 68, y], [16, 5, 15]], ball('#6d6f73', [x, 73, y], [12, 8, 11]), ...both((s) => [ball('#85878b', [x + s * 5.4, 58, y + 11], [4, 4.6, 3]), dot('#3d3f43', [x + s * 5.4, 58, y + 13.6], [1.8, 2.2, 1]), stick('#7d7f83', [x + s * 15, 38, y + 4], [x + s * 3, 26 + s * 4, y + 14], 4)]), ball('#85878b', [x, 52, y + 13], [3.4, 5, 3.4])]; P.push(...HB(-96, cy + L.R - 96), ...HB(96, cy + L.R - 96), ...HB(-120, 560), ...HB(130, 560));
+      for (const q of L.pads) P.push([GEO.tube, '#e8f6fb', [q.x, 1.8, q.y], [44, 2, 44]], [GEO.tube, '#7fd0ea', [q.x, 2.6, q.y], [34, 1.4, 34]], [GEO.tube, '#ffffff', [q.x, 3.2, q.y], [14, 1.2, 14]]);
+      { const sx = 420, sy = -640, c = new T3.CylinderGeometry(.74, 1, 1, 22); P.push([c, '#7f8a6c', [sx, 50, sy], [170, 120, 90]], [c, '#8fae68', [sx, 64, sy], [150, 96, 80]]); for (let i = 0; i < 18; i++) { const a = i / 18 * TAU; P.push([new T3.ConeGeometry(1, 1, 6), ['#87906f', '#77806a', '#8fa56c'][i % 3], [sx + Math.cos(a) * 112, 112 + hash(i, 2) * 5, sy + Math.sin(a) * 54], [26, 30 + hash(i, 1) * 18, 20], [0, i, 0]]); } } // 성산일출봉
+      add(fuse(P), R.clay, true); L.fans = [-1, 1].map((s) => { const x = s * 930, y = 900; add(fuse([[GEO.tube, '#f4f6f6', [x, 75, y], [4, 150, 4]], ball('#e8ecec', [x, 150, y + 4], [6, 6, 8])]), R.clay, true); const o = add(fuse([0, 1, 2].map((k) => stick('#ffffff', [0, 0, 0], [Math.cos(k * TAU / 3) * 56, Math.sin(k * TAU / 3) * 56, 0], 2.8))), R.clay, true); o.position.set(x, 150, y + 10); return o; });
+    },
+    forest(L, add) {
+      const P = [], G = [], { x: tx, y: ty } = L.tree, wood = '#7a5f52'; L.trails = L.links.map((l, id) => { if (L.segs.find((g) => g.id === id)?.kind !== 'glow') return null; const a = ribbon(l.pts, 104, 1.1, '#c98a30', { glow: .5 }), b = ribbon(l.pts, 34, 1.5, '#ffe9a8', { glow: .55 }); return { id, a, b, k: 0 }; }).filter(Boolean);
+      P.push([new T3.CylinderGeometry(.55, 1, 1, 12), wood, [tx, 90, ty], [34, 190, 30]]); for (let i = 0; i < 9; i++) { const a = i / 9 * TAU; P.push(stick('#6b5248', [tx + Math.cos(a) * 22, 22, ty + Math.sin(a) * 20], [tx + Math.cos(a) * 62, 0, ty + Math.sin(a) * 46], 7), stick(wood, [tx, 130 + i * 5, ty], [tx + Math.cos(a) * 90, 178 + (i % 3) * 16, ty + Math.sin(a) * 60], 6)); } G.push(B('#ffe6a0', [tx, 18, ty + 32], [18, 34, 2]));
+      const leaf = ['#3fa08c', '#4fb89a', '#62cbb0', '#358a80'], C = []; for (let i = 0; i < 44; i++) { const a = i * 2.4, q = Math.sqrt(hash(i, 2)), d = q * 130; C.push(ball(leaf[i % 4], [tx + Math.cos(a) * d, 200 + (1 - q) * 78 + hash(i, 3) * 24, ty + Math.sin(a) * d * .7], [36, 26, 34])); } for (let i = 0; i < 60; i++) { const a = i * 2.4, d = Math.sqrt(hash(i, 5)) * 150; G.push(dot(i % 3 ? '#ffe9a0' : '#a8fff0', [tx + Math.cos(a) * d, 190 + hash(i, 6) * 90, ty + Math.sin(a) * d * .7 + 24], [3.4, 3.4, 3.4])); } L.crown = add(fuse(C), new T3.MeshStandardMaterial({ vertexColors: true, roughness: .8, transparent: true }), true);
+      for (let i = 0; i < 260; i++) { const x = (hash(i, 31) - .5) * 2700, y = (hash(i, 32) - .5) * 2600, g = gapAt(L, x, y, false, true); if (g < 24 || g > 150) continue; const c = ['#7fe8ff', '#c79bff', '#8dffc0'][i % 3]; P.push([GEO.tube, '#d8d2e8', [x, 7, y], [3, 14, 3]]); G.push([GEO.tiny, c, [x, 15, y], [10, 6, 10]]); } add(fuse(P), R.clay, true); add(fuse(G), lit());
+    }
+  };
+  function hills(L, [a, b], inner) { // 길 사이로 솟은 언덕
+    const g = new T3.PlaneGeometry(2500, 1900, 100, 76).rotateX(-Math.PI / 2).translate(0, 0, 1330), p = g.attributes.position, c = [], C = new T3.Color(); for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getZ(i), h = rise(x, y); p.setY(i, h > 1 ? h : -3); C.set(inner && h > 30 ? inner : hash(i, 3) > .5 ? a : b); c.push(C.r, C.g, C.b); }
+    g.setAttribute('color', new T3.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); const m = new T3.Mesh(g, new T3.MeshStandardMaterial({ vertexColors: true, roughness: 1 })); m.receiveShadow = true; R.site.add(m);
+  }
+  function buildSite() {
+    if (R.site) { R.scene.remove(R.site); R.site.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== R.clay) o.material.dispose(); } }); } R.site = new T3.Group(); R.scene.add(R.site);
+    lean = true; SITES[S.map](S.land, (geo, mat, shadow) => { const m = new T3.Mesh(geo, mat); m.castShadow = !!shadow; m.receiveShadow = true; R.site.add(m); return m; }); lean = false;
+  }
+  const seaEdge = () => 395 + 120 * Math.sin(S.legT / 7); // 해운대 물가: 밀려왔다 빠짐
+  const ease = (m, to) => { m.opacity += (to - m.opacity) * .14; };
+  function drawSite(t) {
+    const L = S.land; if (!L || !R.site) return; const near = (x, y, w, back) => S.players.some((p) => Math.abs(p.x - x) < w && p.y < y + 26 && p.y > y - back);
+    if (L.boats) for (const b of L.boats) put(R.duck, riverX(b.y) * L.flip + Math.sin(t * .3 + b.k) * 26, Math.sin(t * 1.6 + b.k) * 1.4, b.y + Math.sin(t * .2 + b.k * 2) * 40, .9, .9, .9, t * .2 + b.k);
+    if (L.blocks) for (const b of L.blocks) { const on = L.nodes.some((c) => c.id !== PZ && S.seen.has(c.id) && Math.abs(c.y - b.y) < 190 && Math.abs(c.x - b.x) < 290); b.k = (b.k ?? .16) + ((on ? 1 : .16) - (b.k ?? .16)) * .06; b.m.material.color.setScalar(b.k * (.94 + Math.sin(t * 3 + b.x) * .06)); } // 간판 불
+    if (L.gates) for (const g of L.gates) { ease(g.roof.material, near(0, g.y, g.W, 190) ? .2 : 1); if (g.leaf) { const open = S.doors >= g.door; g.sink = (g.sink || 0) + ((open ? 1 : 0) - (g.sink || 0)) * .08; g.leaf.position.y = -52 * g.sink; } } if (L.hall) ease(L.hall.material, near(L.pond.x, L.pond.y + 110, 170, 330) ? .22 : 1);
+    if (L.drums && S.players.length) { const d = L.drums[S.doors]; if (d) for (const s of [-1, 1]) put(R.swirl, d.x * s, 10 + Math.sin(t * 4) * 2, d.y, 42, 26, 42, t, COL.set('#ffd27d')); }
+    if (L.lift) for (let i = 0; i < 6; i++) { const u = (t * .03 + i / 6) % 1, s = i % 2 ? 22 : -22, y = i % 2 ? L.lift.y0 + (L.lift.y1 - L.lift.y0) * u : L.lift.y1 + (L.lift.y0 - L.lift.y1) * u; put(R.cabin, L.lift.x + s, 74 + rise(L.lift.x, y), y, 1, 1, 1, Math.PI / 2); }
+    if (L.sea) { const x = seaEdge() * L.flip; L.sea.position.set(x + 1100 * L.flip, 1.9, 1090); L.foam2.forEach((m, k) => { m.position.x = x + (k * 34 + Math.sin(t * .9 + k) * 7) * L.flip; }); L.train.position.set(-860 * L.flip, 0, 2100 - (t * 130) % 2300); }
+    if (L.fans) { L.fans.forEach((o, i) => { o.rotation.z = t * (.9 + i * .2); }); for (const q of L.pads) for (let i = 0; i < 5; i++) { const u = (t * .6 + i / 5) % 1; put(R.swirl, q.x, 4 + u * 90, q.y, 20 + u * 24, 26, 20 + u * 24, t * 3 + i, COL.set('#dff6ff').multiplyScalar(1 - u)); } }
+    if (L.trails) for (const q of L.trails) { const on = S.seen.has('r' + q.id); q.k += ((on ? 1 : 0) - q.k) * .05; q.a.visible = q.b.visible = q.k > .02; q.a.material.opacity = .5 * q.k; q.b.material.opacity = .55 * q.k * (.85 + Math.sin(t * 2) * .15); } if (L.crown) ease(L.crown.material, near(L.tree.x, L.tree.y, 240, 420) ? .2 : 1);
+  }
+  function buildRides() {
+    const m = R.clay, w = new T3.TorusGeometry(13, 2.1, 7, 20).rotateY(Math.PI / 2); R.bike = pool(fuse([[w, '#2b2f3c', [0, 14, 22], [1, 1, 1]], [w, '#2b2f3c', [0, 14, -22], [1, 1, 1]], stick('#ffffff', [0, 14, -22], [0, 20, 6], 2), stick('#ffffff', [0, 14, 22], [0, 32, 17], 2), stick('#ffffff', [0, 20, 6], [0, 27, 18], 2), stick('#3a3f4c', [-9, 34, 16], [9, 34, 16], 1.6), B('#c98a3c', [0, 27, 31], [14, 10, 11])]), m, 2, true);
+    R.sled = pool(fuse([...both((s) => [stick('#6f3f2a', [s * 14, 3, -30], [s * 14, 3, 28], 2.4), stick('#6f3f2a', [s * 14, 3, 28], [s * 14, 13, 38], 2.4)]), ...[-9, 0, 9].map((x) => B('#e2574c', [x, 9, 0], [8, 2.4, 62]))]), m, 2, true);
+    const dome = new T3.SphereGeometry(1, 20, 8, 0, TAU, 0, 1.15); R.chute = pool(fuse([[dome, '#ffffff', [0, 64, 0], [62, 30, 38]], ...both((s) => [stick('#fff6e2', [s * 46, 76, 10], [s * 6, 30, 0], .8), stick('#fff6e2', [s * 46, 76, -10], [s * 6, 30, 0], .8)])]), new T3.MeshStandardMaterial({ vertexColors: true, roughness: .7, side: T3.DoubleSide }), 2, true);
+  }
+  function rideOf(p, i, dt) { // 탈것을 그리고 강아지를 얼마나 띄울지 돌려줌
+    const k = p.down ? '' : kindAt(p), fly = p.fly || p.dash === 3, want = fly ? 120 : k === 'bike' ? 13 : k === 'ice' ? 9 : 0; p.lift = (p.lift || 0) + (want - (p.lift || 0)) * (fly ? .1 : .25); const c = COL.set(i ? '#8fd0ff' : '#ffbd59');
+    if (fly || p.lift > 24) put(R.chute, p.x, p.lift, p.y, 1, 1, 1, p.yaw || 0, c); else if (k === 'bike') put(R.bike, p.x, 0, p.y, 1.25, 1.15, 1.25, p.yaw || 0, c); else if (k === 'ice') put(R.sled, p.x, 0, p.y, 1.5, 1.1, 1.35, p.yaw || 0); return p.lift;
+  }
+  /* ───────── 퀘스트 그림 ───────── */
+  function buildQuestKit() {
+    const m = R.clay; R.qring = pool(new T3.RingGeometry(.86, 1, 40).rotateX(-Math.PI / 2), new T3.MeshBasicMaterial({ transparent: true, opacity: .9, depthWrite: false, side: T3.DoubleSide }), 12); R.tile = pool(GEO.box, new T3.MeshStandardMaterial({ roughness: .6 }), 16);
+    R.bell = pool(fuse([stick('#6b4e3a', [-13, 0, 0], [-13, 40, 0], 1.8), stick('#6b4e3a', [13, 0, 0], [13, 40, 0], 1.8), stick('#6b4e3a', [-15, 40, 0], [15, 40, 0], 1.8), [GEO.cone, '#ffffff', [0, 27, 0], [10, 19, 10]], ball('#ffffff', [0, 32, 0], [6.4, 7, 6.4]), ball('#fff3c4', [0, 17, 0], [3, 3, 3])]), m, 6, true);
+    R.flag = pool(fuse([stick('#dfe6ec', [0, 0, 0], [0, 52, 0], 1.8), B('#ffffff', [14, 43, 0], [26, 16, 1.6]), ball('#ffe08a', [0, 54, 0], [3.4, 3.4, 3.4])]), m, 6, true);
+    R.pup = pool(fuse([ball('#e9c08a', [0, 8, 0], [8, 7, 10]), ball('#f2d3a4', [0, 18, 7], [7.4, 7, 7]), ball('#fff3dc', [0, 16, 13], [3.6, 2.8, 3]), dot('#22302c', [0, 17.4, 15.6], [1.3, 1, 1]), ...both((s) => [ball('#c98f57', [s * 6.4, 20, 6], [2.6, 5, 3]), dot('#22302c', [s * 3, 20, 13], [1.2, 1.4, 1]), ball('#e9c08a', [s * 4, 3, 5], [2.4, 3.4, 2.6]), ball('#e9c08a', [s * 4, 3, -5], [2.4, 3.4, 2.6])]), ball('#e9c08a', [0, 13, -10], [2.4, 5, 2.4])]), m, 3, true);
+    R.beacon2 = pool(fuse([[GEO.tube, '#8d8577', [0, 5, 0], [16, 10, 16]], stick('#6b4e3a', [0, 8, 0], [0, 34, 0], 3), B('#4d3a30', [0, 35, 0], [20, 3, 20]), B('#ffd97a', [0, 46, 0], [15, 19, 15]), [GEO.tip, '#b0493a', [0, 62, 0], [20, 13, 20]]]), m, 1, true);
+    R.crate = pool(fuse([B('#b9793f', [0, 21, 0], [66, 42, 42]), ...both((s) => [B('#8a5230', [s * 30, 21, 0], [6, 44, 44]), B('#ffd24d', [s * 37, 22, 0], [8, 6, 20])]), B('#8a5230', [0, 21, 21.4], [60, 6, 1.4]), B('#e2574c', [0, 43, 0], [70, 4, 46]), B('#fff3dc', [0, 21, 22], [22, 18, 1.4])]), m, 1, true);
+    R.qball = pool(fuse([ball('#ffd24d', [0, 0, 0], [14, 14, 14]), [new T3.TorusGeometry(14, 1.8, 8, 26), '#e2574c', [0, 0, 0], [1, 1, 1], [.5, .4, 0]]]), m, 1, true);
+  }
+  function drawQuest() {
+    for (const k of ['item', 'box', 'mat', 'duckling', 'pad', 'chest', 'qring', 'tile', 'bell', 'flag', 'pup', 'beacon2', 'crate', 'qball']) R[k].count = 0; const o = S.quest, t = performance.now() / 1000; R.goal.visible = false; if (!o) return; const P = PLAYER_COLORS, beat = 1 + Math.sin(t * 5) * .08, got = o.by >= 0;
+    const mark = (x, y, r = 48, c = '#ff9fd0') => put(R.qring, x, 2.6, y, r * beat, 1, r * beat, 0, COL.set(c)), pad = (x, y, c, down) => put(R.pad, x, down ? 1 : 3, y, 1, 1, 1, 0, COL.set(down ? '#fff3c4' : c)), step = (x, y, k) => S.players.some((p) => (k === undefined || p.i === k) && !p.down && Math.hypot(p.x - x, p.y - y) < 42);
+    switch (o.type) {
+      case 'collect': mark(o.x, o.y); put(R.item, o.x, 6 + Math.abs(Math.sin(t * 3)) * 8, o.y, 1.5, 1.5, 1.5, t * 1.5, COL.set({ jeju: '#ff9a2e', palace: '#e2574c', busan: '#ffd9c9', snow: '#bfe6ff', forest: '#d8f36a', myeong: '#ff7a4d' }[S.map] || '#ffb3cc')); break;
+      case 'carry': case 'deliver': { mark(got ? o.gx : o.x, got ? o.gy : o.y); put(R.mat, o.gx, 0, o.gy, 1.1, 1.1, 1.1); const c = got ? S.players[o.by] : o; put(R.box, c.x, got ? 66 + (c.lift || 0) + Math.sin(t * 8) * 2 : Math.abs(Math.sin(t * 3)) * 8, c.y, 1.15, 1.15, 1.15, got ? c.yaw : t); break; }
+      case 'duck': { mark(got ? o.gx : o.x, got ? o.gy : o.y); const p = got ? S.players[o.by] : null; put(R.duckling, o.x, Math.abs(Math.sin(t * (got ? 9 : 3))) * 6, o.y, 1.25, 1.25, 1.25, p ? Math.atan2(p.x - o.x, p.y - o.y) : Math.sin(t) * 1.2); break; }
+      case 'rescue': for (const q of o.pts) { put(R.pup, q.x, Math.abs(Math.sin(t * (q.s ? 8 : 3))) * (q.s ? 12 : 3), q.y, 1.3, 1.3, 1.3, Math.sin(t) * .8); if (!q.s) { mark(q.x, q.y, 60); if (o.prog > 0 && Math.hypot(o.x - q.x, o.y - q.y) < 5) put(R.qring, q.x, 3, q.y, 60 * o.prog, 1, 60 * o.prog, 0, COL.set('#ffe08a')); } } break;
+      case 'nests': case 'twins': for (const q of o.pts) if (!q.s) mark(q.x, q.y, 52, '#f2705c'); break;
+      case 'elite': case 'thief': mark(o.x, o.y, o.type === 'elite' ? 52 : 36, '#f2705c'); break;
+      case 'run': o.pts.forEach((q, i) => { put(R.flag, q.x, 0, q.y, 1.2, 1.2, 1.2, Math.sin(t * 2 + i) * .3, COL.set(i < o.on ? '#8fd8a0' : i === o.on ? '#ffd24d' : '#8d86a8')); if (i === o.on) mark(q.x, q.y, 52); }); break;
+      case 'guard': put(R.beacon2, o.x, 0, o.y, 1, 1, 1, 0, COL.setScalar(.45 + o.prog * .75)); mark(o.x, o.y, o.t > 0 ? 60 : 110, o.prog < .4 ? '#f2705c' : '#ffe08a'); break;
+      case 'heavy': { const [a, b] = S.players, yaw = got && a && b ? Math.atan2(b.x - a.x, b.y - a.y) + Math.PI / 2 : 0; put(R.crate, o.x, got ? 14 + Math.sin(t * 9) * 2 : 0, o.y, 1, 1, 1, yaw, COL.setRGB(1, 1 - o.on * .18, 1 - o.on * .22)); mark(got ? o.gx : o.x, got ? o.gy : o.y, 62); if (!got) for (const s of [-1, 1]) put(R.qring, o.x + s * 62, 2.8, o.y, 20, 1, 20, 0, COL.set(P[s > 0 ? 1 : 0])); break; }
+      case 'bells': for (const q of o.pts) { put(R.bell, q.x, 0, q.y, 1, 1, 1, q.s ? Math.sin(t * 14) * .25 : 0, COL.set(q.s ? '#ffd24d' : '#8d93a8')); if (!q.s) put(R.qring, q.x, 2.6, q.y, 24, 1, 24, 0, COL.set('#ff9fd0')); } break;
+      case 'beat': pad(o.x, o.y, P[0], step(o.x, o.y)); pad(o.gx, o.gy, P[1], step(o.gx, o.gy)); for (let i = 0; i < 4; i++) put(R.qball, (o.x + o.gx) / 2 - 24 + i * 16, 0, -9999, 1, 1, 1); for (const x of [o.x, o.gx]) { const u = 1 - (t % 1.4) / 1.4; put(R.qring, x, 6, o.y, 34 + u * 34, 1, 34 + u * 34, 0, COL.set('#fff3c4')); } put(R.chest, (o.x + o.gx) / 2, 0, o.y - 46, 1 + o.on * .08, 1 + o.on * .08, 1 + o.on * .08); break;
+      case 'pass': { const h = got ? 20 + Math.sin(clamp(o.prog, 0, 1) * Math.PI) * 130 : 14; put(R.qball, o.x, h, o.y, 1.2, 1.2, 1.2, t * 5, null, t * 4); if (got) { mark(o.gx, o.gy, 52, P[o.by]); const r = 52 + (1 - clamp(o.prog, 0, 1)) * 70; put(R.qring, o.gx, 3, o.gy, r, 1, r, 0, COL.set('#ffffff')); } else mark(o.x, o.y, 60); break; }
+      case 'eyes': { const see = ME() !== o.by; o.pts.forEach((q, i) => { const row = Math.floor(i / 3), done = row < o.on && q.s; put(R.tile, q.x, 1.6, q.y, TILE - 4, 3, TILE - 4, 0, COL.set(done ? '#ffe08a' : see ? (q.s ? '#7fe0a0' : '#c2483f') : '#b9b2d8')); }); const p = S.players[o.by]; if (p) put(R.qring, p.x, 3, p.y, 34, 1, 34, 0, COL.set(P[o.by])); put(R.chest, o.x, 0, o.y - 108, .9, .9, .9); break; }
+      case 'decoy': put(R.chest, o.x, o.prog > 0 ? Math.abs(Math.sin(t * 20)) * 3 : 0, o.y - 40, 1.1, 1.1, 1.1); pad(o.x, o.y, P[o.by] || P[0], step(o.x, o.y, o.by)); pad(o.gx, o.gy, P[1 - o.by] || P[1], step(o.gx, o.gy, 1 - o.by)); for (let i = 0; i < 2; i++) put(R.qring, o.gx, 4 + i, o.gy, 44 + ((t * 40 + i * 40) % 80), 1, 44 + ((t * 40 + i * 40) % 80), 0, COL.set('#f2705c')); put(R.qring, o.x, 6, o.y, 40 * o.prog + .1, 1, 40 * o.prog + .1, 0, COL.set('#ffe08a')); break;
+      case 'race': o.pts.forEach((q, i) => { pad(q.x, q.y, P[i], q.s); mark(q.x, q.y, 50, P[i]); put(R.flag, q.x, 0, q.y - 34, 1.1, 1.1, 1.1, 0, COL.set(P[i])); }); break;
+    }
   }
   function buildGate() {
     const g = R.gate = new T3.Group(), m = clay(), c = document.createElement('canvas'); c.width = c.height = 256; const q = c.getContext('2d'); q.translate(128, 128);
@@ -1694,7 +2015,7 @@
     for (let i = 0; i < f.houses; i++) { const q = HOUSE_AT[i], k = i === f.houses - 1 ? pop : 1, low = behind(q, 26) ? .45 : 1; if (home) { put(home, q.x, 0, q.y, 1.2 * k, 1.2 * k * low, 1.2 * k, 0, COL.set(ROOFS[i]).lerp(new T3.Color('#ffffff'), .35)); continue; } put(R.house, q.x, 0, q.y, 1.15 * k, 1.15 * k * low, 1.15 * k, 0, COL.set(ROOFS[i]).lerp(new T3.Color('#ffffff'), .28)); const lit = f.lit > i; put(R.window, q.x, 0, q.y, 1.15 * k, 1.15 * k * low, 1.15 * k, 0, COL.set(lit ? '#ffffff' : '#3b3f4a')); }
     for (let i = 0; i < f.lamps; i++) { const q = LAMP_AT[i], lit = i < f.lit, wob = lit ? 1 + Math.sin(S.time * 5 + i * 2) * .06 : 1; put(R.post, q.x, 0, q.y, 1.1, 1.1, 1.1); put(R.lamp, q.x, 0, q.y, 1.1, 1.1, 1.1, 0, COL.set(!lit ? '#4b4f58' : isMap('palace') ? (i % 2 ? '#ff6f5e' : '#6fa8ff') : '#ffe08a')); if (lit) put(R.glow, q.x + 7, 1.6, q.y, 46 * wob, 1, 46 * wob, 0, COL.setScalar(.25 + night * .85)); }
     if (S.land) { for (const q of S.land.posts) { const lit = S.seen.has(q.id); put(R.post, q.x, 0, q.y, 1.1, 1.1, 1.1); put(R.lamp, q.x, 0, q.y, 1.1, 1.1, 1.1, 0, COL.set(lit ? '#ffe08a' : '#4b4f58')); if (lit) put(R.glow, q.x + 7, 1.6, q.y, 64, 1, 64, 0, COL.setScalar(.25 + night * .85)); }
-      for (const q of S.land.huts) { put(home || R.house, q.x, 0, q.y, 1.15, 1.15, 1.15, 0, COL.set(ROOFS[q.k % 7]).lerp(new T3.Color('#ffffff'), .35)); if (!home) put(R.window, q.x, 0, q.y, 1.15, 1.15, 1.15); } }
+      for (const q of S.land.huts) { put(home || R.house, q.x, rise(q.x, q.y), q.y, 1.15, 1.15, 1.15, 0, COL.set(ROOFS[q.k % 7]).lerp(new T3.Color('#ffffff'), .35)); if (!home) put(R.window, q.x, 0, q.y, 1.15, 1.15, 1.15); } }
     R.warm.intensity = night * 430 * (f.lit / 24) * (f.dim > 0 && Math.sin(S.time * 60) > 0 ? .4 : 1); walkLight(night);
     for (let i = 0; i < f.trees; i++) { const q = row ? { x: (i % 2 ? 1 : -1) * ((isMap('hangang') ? 96 : 92) + Math.floor(i / 2) * 66), y: here().top + 59 - (i * 5) % 9 } : TREE_AT[i], z = 40 + (i * 7) % 16; put(R.trees[S.map] || R.tree, q.x, 0, q.y, z, z * (behind(q, z * .8) ? .4 : 1), z, i); }
   }
@@ -1705,7 +2026,7 @@
   }
   const NIGHT = .72, dusk = () => Math.max(here().dark || 0, NIGHT); // 모든 지역이 등불 켜진 밤
   function drawZones(t) {
-    for (const k of ['swirl', 'flame', 'snow', 'ice', 'dome', 'slash', 'blade', 'glove', 'bolt']) R[k].count = 0; drawArms(t);
+    for (const k of ['flame', 'snow', 'ice', 'dome', 'slash', 'blade', 'glove', 'bolt']) R[k].count = 0; drawArms(t);
     if (isMap('snow') && S.players.length) for (let i = 0; i < 7; i++) { const h = 30 + Math.sin(t * 11 + i * 2) * 8, a = i * 2.4; put(R.flame, FIRE.x + Math.cos(a) * i, h / 2 + 4, FIRE.y + Math.sin(a) * i, 8, h, 8, i, COL.set(i % 2 ? '#ff7a2e' : '#ffcf5c')); }
     for (const p of S.players) if (p.shield > 0 && !p.down) { const w = 40 + Math.sin(t * 6) * 1.5; put(R.dome, p.x, 24, p.y, w, w, w); }
     for (const z of S.zones) {
@@ -1758,10 +2079,13 @@
     R.slow = (R.slow || 16) * .97 + gap * .03; if (R.slow < 30 || now - (R.eased || now) < 2500) { R.eased = R.eased || now; return; }
     R.eased = now; if (R.dpr > 1) { R.dpr = Math.max(1, R.dpr - .4); resize(); } else if (R.gl.shadowMap.autoUpdate) R.gl.shadowMap.autoUpdate = false; else R.lite = true; // 많이 느리면 그림자는 두 번에 한 번만
   }
+  function tourCam() { // 도착하면 상징물을 먼저 비추고 일행에게 돌아옴
+    const v = S.land && S.land.view, u = clamp(S.warp / 1.5, 0, 1); if (!v || !u) return S.cam; const k = u * u * (3 - 2 * u); return { x: S.cam.x + (v.x - S.cam.x) * k, y: S.cam.y + (v.y - S.cam.y) * k, z: S.cam.z * (1 - .22 * k) };
+  }
   function render() {
     if (!W || !R.gl) return;
     if (S.mode === 'playing') easeLoad(performance.now());
-    const menu = !S.players.length, cam = menu ? { x: isMap('forest') ? 330 : 60, y: isMap('forest') ? 160 : -190, z: Math.max(isMap('forest') ? 1 : .8, Math.min(W, H) / (isMap('forest') ? 640 : 800)) } : S.cam, t = S.time, now = performance.now();
+    const menu = !S.players.length, cam = menu ? { x: isMap('forest') ? 330 : 60, y: isMap('forest') ? 160 : -190, z: Math.max(isMap('forest') ? 1 : .8, Math.min(W, H) / (isMap('forest') ? 640 : 800)) } : tourCam(), t = S.time, now = performance.now();
     const tall = H / cam.z, D = tall / 2 / Math.tan(18 * Math.PI / 180), jig = menu ? 0 : S.shake;
     R.cam.position.set(cam.x + rand(-jig, jig), D * .72, cam.y + D * .69 + rand(-jig, jig)); R.cam.lookAt(R.cam.position.x, 14, R.cam.position.z - D * .69); R.cam.updateMatrixWorld();
     R.scene.fog.near = D * 1.25; R.scene.fog.far = D * 2.3;
@@ -1769,7 +2093,7 @@
     const reach = Math.min(1150, Math.hypot(W, H) / 2 / cam.z * 1.15 + 80), sh = Math.min(760, reach);
     R.sun.target.position.set(cam.x, 0, cam.y - 40); R.sun.position.set(cam.x - 260, 620, cam.y + 260); const sc = R.sun.shadow.camera; if (sc.right !== sh) { sc.left = -sh; sc.right = sh; sc.top = sh; sc.bottom = -sh; sc.near = 50; sc.far = 1700; sc.updateProjectionMatrix(); }
     useMap(); R.tick = ((R.tick || 0) + 1) % 3; if (R.tick === 0 || S.mode !== 'playing' || R.drawn !== S.map) { R.drawn = S.map; scenery(cam.x, cam.y, reach + 40); } // 풍경은 세 번에 한 번만 다시 놓음
-    drawMap(cam); drawQuest(); drawGate(performance.now() / 1000);
+    drawMap(cam); for (const k of ['bike', 'sled', 'chute']) R[k].count = 0; const lifts = S.players.map((p, i) => (menu ? 0 : rideOf(p, i))); drawQuest(); drawGate(performance.now() / 1000);
 
     daylight(); for (const k of KINDS) R.foe[k].count = 0; R.toy.count = R.bubble.count = 0;
     for (const l of S.lures) { const b = Math.abs(Math.sin(l.life * 7)); put(R.toy, l.x, b * 15, l.y, 1.15, 1.15 * (.86 + b * .14), 1.15, l.life * 4); }
@@ -1794,7 +2118,7 @@
       const p = S.players[i], a = R.actor[i]; R.mark[i].visible = !!p && S.duo; R.help[i].visible = !!p && p.down;
       if (a && (!p || a.userData.id !== p.b.id)) { R.scene.remove(a); R.actor[i] = null; } if (!p) continue;
       const g = R.actor[i] || (R.actor[i] = makeBuddy(p.b), R.scene.add(R.actor[i]), R.actor[i]);
-      poseBuddy(g, { t: t + i, walk: p.walk, moving: p.moving, down: p.down, flash: p.flash > 0, spin: p.roll > 0 ? 1 - p.roll / ROLL : p.spin || 0 }); g.position.set(p.x, 0, p.y); g.scale.setScalar(1.3); g.rotation.y = p.yaw || 0; if (p.safe > 0 && !p.down && p.flash <= 0) g.userData.mat.emissive.setScalar(.045 + Math.sin(now / 70) * .045); if (p.counter > 0) g.userData.mat.emissive.set('#8a6414');
+      poseBuddy(g, { t: t + i, walk: p.walk, moving: p.moving, down: p.down, flash: p.flash > 0, spin: p.roll > 0 ? 1 - p.roll / ROLL : p.spin || 0 }); g.position.set(p.x, lifts[i] || 0, p.y); g.scale.setScalar(1.3); g.rotation.y = p.yaw || 0; if (p.safe > 0 && !p.down && p.flash <= 0) g.userData.mat.emissive.setScalar(.045 + Math.sin(now / 70) * .045); if (p.counter > 0) g.userData.mat.emissive.set('#8a6414');
       R.mark[i].position.set(p.x, 1.2, p.y); R.help[i].position.set(p.x, 1.4, p.y);
     }
     const tied = S.duo && S.near && !menu; for (const o of R.beam) o.visible = tied;
@@ -1845,20 +2169,20 @@
     }
     for (const n of S.notes) { ctx.globalAlpha = clamp(n.life * 1.6, 0, 1); label(n.text, spot(n.x, 30, n.y), 17 + 5 * z, '#fff6d8'); } ctx.globalAlpha = 1;
     if (S.mode !== 'playing') return;
-    if (S.gate) arrowTo(GATE, '#8fd8ff', '포털'); else if (S.done >= need() && !S.boss && !S.quest) arrowTo({ x: 0, y: 0 }, '#f09a82', '광장'); drawMini(); const o = S.quest; if (o) { const goal = o.type !== 'plates' && o.by >= 0; arrowTo(goal ? { x: o.gx, y: o.gy } : o, '#ff9fd0', '퀘스트'); if (o.type === 'plates') arrowTo({ x: o.gx, y: o.gy }, '#ff9fd0', '퀘스트'); } if (S.boss) arrowTo(S.boss, '#f09a82'); if (S.online) { const i = 1 - ME(); arrowTo(S.players[i], PLAYER_COLORS[i], nameOf(i)); }
-    if (S.warp > 0) { const a = clamp(S.warp / 1.1, 0, 1); ctx.fillStyle = `rgba(20,17,41,${a})`; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = $('guide').classList.contains('hidden') ? a : 0; label(here().name, { x: W / 2, y: H * .46 }, Math.min(64, W / 8), '#fff3dc'); label(`지역 ${S.leg + 1}/${TRIP.length} · ${here().text}`, { x: W / 2, y: H * .46 + 40 }, Math.min(17, W / 24), '#ffbd59'); ctx.globalAlpha = 1; }
+    if (S.gate) arrowTo(GATE, '#8fd8ff', '포털'); else if (S.done >= need() && !S.boss && !S.quest) arrowTo({ x: 0, y: 0 }, '#f09a82', '광장'); drawMini(); for (const q of questMarks()) arrowTo(q, '#ff9fd0', q.text); if (S.boss) arrowTo(S.boss, '#f09a82'); if (S.online) { const i = 1 - ME(); arrowTo(S.players[i], PLAYER_COLORS[i], nameOf(i)); }
+    if (S.warp > 0) { const a = clamp(S.warp / .5, 0, 1); ctx.fillStyle = `rgba(20,17,41,${clamp((S.warp - 2.35) / .35, 0, 1)})`; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = $('guide').classList.contains('hidden') ? a : 0; label(here().name, { x: W / 2, y: H * .46 }, Math.min(64, W / 8), '#fff3dc'); label(`지역 ${S.leg + 1}/${TRIP.length} · ${here().text}`, { x: W / 2, y: H * .46 + 40 }, Math.min(17, W / 24), '#ffbd59'); ctx.globalAlpha = 1; }
     sticks.forEach((s, i) => { if (!s) return; const c = PLAYER_COLORS[S.online ? ME() : i]; ctx.globalAlpha = .6; ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s.ox, s.oy, 46, 0, TAU); ctx.stroke(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(s.ox + s.dx * 46, s.oy + s.dy * 46, 22, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; });
   }
   function drawMini() { // 지나온 길만 보이는 작은 지도
     const L = S.land; if (!L) return; const now = performance.now(); if (!R.miniAt || now - R.miniAt > 700) { R.miniAt = now; R.miniY = (W < 701 ? $('hud') : $('p0Panel')).getBoundingClientRect().bottom + 10; R.arrowY = $('hud').getBoundingClientRect().bottom + 24; }
-    const h = clamp(H * (W < 701 ? .19 : .3), 104, 200), k = h / 2560, w = 1900 * k, x0 = W < 701 ? 10 : 20, y0 = R.miniY, X = (x) => x0 + w / 2 + x * k, Y = (y) => y0 + (y + 400) * k, has = (id) => S.seen.has(id);
+    const h = clamp(H * (W < 701 ? .19 : .3), 104, 200), [bx0, by0, bx1, by1] = L.box, k = Math.min(h / (by1 - by0 + 160), 190 / (bx1 - bx0 + 160)), w = (bx1 - bx0 + 160) * k, x0 = W < 701 ? 10 : 20, y0 = R.miniY, X = (x) => x0 + (x - bx0 + 80) * k, Y = (y) => y0 + (y - by0 + 80) * k, has = (id) => S.seen.has(id);
     R.mini = { x: x0 + w, y: y0 + h }; ctx.save(); ctx.globalAlpha = .86; ctx.fillStyle = '#1a1733'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x0, y0, w, h, 8); else ctx.rect(x0, y0, w, h); ctx.fill(); ctx.globalAlpha = 1; ctx.lineCap = 'round'; ctx.strokeStyle = ctx.fillStyle = PATHS[S.map];
     const line = (g, part) => { ctx.beginPath(); ctx.moveTo(X(g.a.x), Y(g.a.y)); ctx.lineTo(X(g.a.x + (g.b.x - g.a.x) * part), Y(g.a.y + (g.b.y - g.a.y) * part)); ctx.stroke(); };
     ctx.lineWidth = Math.max(3, 105 * k); for (const g of L.segs) if (has('r' + g.id)) line(g, 1);
-    ctx.globalAlpha = .55; L.links.forEach(([a, b], id) => { if (has('r' + id)) return; const [p, q] = L.segs.filter((g) => g.id === id); if (has(a)) line(p, .75); if (has(b)) line({ a: q.b, b: q.a }, .75); }); ctx.globalAlpha = 1; // 아직 안 가 본 갈림길
-    for (const c of L.nodes) if (has(c.id) || (c.id === 16 && S.done >= need())) { ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), c.r * k * .95, 0, TAU); ctx.fill(); }
-    const dotAt = (o, r, c) => { ctx.beginPath(); ctx.arc(X(o.x), Y(o.y), r, 0, TAU); ctx.fillStyle = c; ctx.fill(); ctx.strokeStyle = '#141129'; ctx.lineWidth = 1.5; ctx.stroke(); }, beat = 4 + Math.sin(now / 180) * 1.2, o = S.quest;
-    if (o) dotAt(o.type !== 'plates' && o.by >= 0 ? { x: o.gx, y: o.gy } : o, beat, '#ff9fd0'); if (S.gate) dotAt(GATE, beat + 1, '#8fd8ff'); if (S.boss) dotAt(S.boss, beat, '#f2654f');
+    ctx.globalAlpha = .55; L.links.forEach((l, id) => { if (l.none || has('r' + id)) return; const p = l.pts, n = p.length; if (has(l.a)) line({ a: p[0], b: p[1] }, .75); if (has(l.b)) line({ a: p[n - 1], b: p[n - 2] }, .75); }); ctx.globalAlpha = 1; // 아직 안 가 본 갈림길
+    for (const c of L.nodes) if (has(c.id) || c.plain || (c.id === PZ && S.done >= need())) { ctx.beginPath(); if (c.hw) ctx.rect(X(c.x - c.hw), Y(c.y - c.hh), c.hw * 2 * k, c.hh * 2 * k); else ctx.arc(X(c.x), Y(c.y), c.r * k * .95, 0, TAU); ctx.fill(); }
+    const dotAt = (o, r, c) => { ctx.beginPath(); ctx.arc(X(o.x), Y(o.y), r, 0, TAU); ctx.fillStyle = c; ctx.fill(); ctx.strokeStyle = '#141129'; ctx.lineWidth = 1.5; ctx.stroke(); }, beat = 4 + Math.sin(now / 180) * 1.2;
+    for (const q of questMarks()) dotAt(q, beat, '#ff9fd0'); if (S.gate) dotAt(GATE, beat + 1, '#8fd8ff'); if (S.boss) dotAt(S.boss, beat, '#f2654f');
     S.players.forEach((p, i) => dotAt(p, 3.6, PLAYER_COLORS[i])); ctx.restore();
   }
   function arrowTo(o, color, text) {
@@ -1999,5 +2323,5 @@
   if (!initWorld()) { $('roomNote').textContent = ''; document.body.classList.add('no3d'); }
   save.picks = save.picks.map((id) => buddyOf(id).id); if (save.picks[1] === save.picks[0] && save.plays === 0) save.picks[1] = 'malti';
   drawMenu(); show('menuScreen'); resize();
-  if (TEST) window.__game = { S, N, R, save, update, render, startRun, vote, applyVotes, finish, castJoint, spawnBoss, strike, useSkill, react, enterLeg, travel, makeLand, gapAt, stay, need, TRIP, GATE, questLine, hurt, moment, buddies, drawMenu, openLevel, offers, gain, levelGain, WSK, stats, relics, JOINTS, skillOf, CASTW, keys, updateHud, snapshot, gem, applySnap, SK, DIFF, startQuest, MAPS, spawnFoe, KINDS, cardClock };
+  if (TEST) window.__game = { S, N, R, save, update, render, startRun, vote, applyVotes, finish, castJoint, spawnBoss, strike, useSkill, react, enterLeg, travel, makeLand, gapAt, stay, need, TRIP, GATE, questLine, hurt, moment, buddies, drawMenu, openLevel, offers, gain, levelGain, WSK, stats, relics, JOINTS, skillOf, CASTW, keys, updateHud, snapshot, gem, applySnap, SK, DIFF, startQuest, updateQuest, missions, QKINDS, Q_TICK, route, kindAt, updatePlace, questMarks, questText, MAPS, spawnFoe, KINDS, cardClock };
 })();
